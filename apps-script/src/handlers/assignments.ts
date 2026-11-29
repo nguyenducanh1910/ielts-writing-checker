@@ -18,6 +18,7 @@ import type { ActionDef } from '../router';
 import type { Row } from '../schema';
 import { Reader } from '../validate';
 import { deadlineAt, essayDetail, scoreView } from '../views';
+import { assignmentPairId, linkAssignments } from '../writingPair';
 import { checkImage } from '../../../shared/image';
 
 type AssignmentRow = Row<'Assignments'>;
@@ -139,20 +140,21 @@ function start(ctx: Ctx, payload: unknown, user: AuthUser) {
   return essayDetail(ctx, essay);
 }
 
-function create(ctx: Ctx, payload: unknown) {
-  const r = new Reader(payload);
-  const title = r.str('title', { max: LIMITS.title, min: 3 });
-  const taskType = r.oneOf('taskType', TASK_TYPES) as TaskType;
+interface TaskPart {
+  taskType: TaskType;
+  category: ReturnType<typeof readCategory>;
+  prompt: string;
+  minutes: number | null;
+  image: { base64: string; mimeType: string; name: string } | null;
+}
+
+/** Prompt, category, image and time limit of one task (the whole form, or task1 / task2 of a full test). */
+function readTaskPart(ctx: Ctx, r: Reader, taskType: TaskType): TaskPart {
   const category = readCategory(ctx, r, taskType, { activeTopicsOnly: false });
   const prompt = r.str('prompt', { max: LIMITS.prompt, min: 10 });
-  const classes = r.ids('classIds');
-  const students = r.ids('studentIds');
-  const opensAt = r.isoTime('opensAt');
-  const closesAt = r.isoTime('closesAt');
   const minutes = r.int('timeLimitMinutes', { min: 5, max: 180, optional: true });
-  const emailStudents = r.bool('emailStudents');
   const imageReader = r.object('image', true);
-  let image: { base64: string; mimeType: string; name: string } | null = null;
+  let image: TaskPart['image'] = null;
   if (imageReader) {
     image = {
       base64: imageReader.str('base64', { max: 7_100_000 }),
@@ -163,6 +165,38 @@ function create(ctx: Ctx, payload: unknown) {
     const problem = image.base64 && image.mimeType ? checkImage(image) : null;
     if (problem) r.addError('image', problem);
   }
+  if (taskType === 'task1_academic' && !image)
+    r.addError('image', 'Task 1 Academic needs a chart image');
+  if (taskType === 'task2' && image) r.addError('image', 'Task 2 has no image');
+  return { taskType, category, prompt, minutes, image };
+}
+
+/** "full": Task 1 + Task 2 in one go, saved as two linked assignments (the results go in one email). */
+const CREATE_TYPES = [...TASK_TYPES, 'full'] as const;
+
+function create(ctx: Ctx, payload: unknown) {
+  const r = new Reader(payload);
+  const title = r.str('title', { max: LIMITS.title, min: 3 });
+  const kind = r.oneOf('taskType', CREATE_TYPES);
+  const parts: TaskPart[] = [];
+  if (kind === 'full') {
+    for (const [key, t] of [
+      ['task1', 'task1_academic'],
+      ['task2', 'task2'],
+    ] as const) {
+      const sub = r.object(key);
+      if (!sub) continue;
+      parts.push(readTaskPart(ctx, sub, t));
+      r.absorb(key, sub);
+    }
+  } else if (kind) {
+    parts.push(readTaskPart(ctx, r, kind));
+  }
+  const classes = r.ids('classIds');
+  const students = r.ids('studentIds');
+  const opensAt = r.isoTime('opensAt');
+  const closesAt = r.isoTime('closesAt');
+  const emailStudents = r.bool('emailStudents');
   if (classes.length === 0 && students.length === 0) {
     r.addError('classIds', 'Choose at least one class or student');
   }
@@ -172,35 +206,36 @@ function create(ctx: Ctx, payload: unknown) {
   if (opensAt && closesAt && Date.parse(closesAt) <= Date.parse(opensAt)) {
     r.addError('closesAt', 'Close time must be after the open time');
   }
-  if (taskType === 'task1_academic' && !image)
-    r.addError('image', 'Task 1 Academic needs a chart image');
-  if (taskType === 'task2' && image) r.addError('image', 'Task 2 has no image');
   r.done();
 
-  const imageId = image ? saveUploadedImage(ctx, image) : '';
-  const a = ctx.db.insert('Assignments', {
-    id: ctx.svc.uuid(),
-    title,
-    task_type: taskType,
-    ...categoryColumns(category),
-    prompt,
-    image_file_id: imageId,
-    class_ids: JSON.stringify(classes),
-    student_ids: JSON.stringify(students),
-    opens_at: opensAt,
-    closes_at: closesAt,
-    time_limit_minutes: minutes ?? TIME_LIMITS[taskType],
-    email_students: emailStudents,
-    created_at: ctx.nowIso,
-  });
+  const rows = parts.map((part) =>
+    ctx.db.insert('Assignments', {
+      id: ctx.svc.uuid(),
+      title: parts.length > 1 ? `${title} – ${TASK_TYPE_LABELS[part.taskType]}` : title,
+      task_type: part.taskType,
+      ...categoryColumns(part.category),
+      prompt: part.prompt,
+      image_file_id: part.image ? saveUploadedImage(ctx, part.image) : '',
+      class_ids: JSON.stringify(classes),
+      student_ids: JSON.stringify(students),
+      opens_at: opensAt,
+      closes_at: closesAt,
+      time_limit_minutes: part.minutes ?? TIME_LIMITS[part.taskType],
+      email_students: emailStudents,
+      created_at: ctx.nowIso,
+    }),
+  );
+  if (rows.length === 2) linkAssignments(ctx, rows[0]!.id, rows[1]!.id);
+  const a = rows[0]!;
   const outcomes: Record<string, number> = {};
   if (emailStudents) {
+    // A full test: one email for both tasks
     for (const s of assignedStudents(ctx, a)) {
       const outcome = sendEmail(ctx, assignmentNoticeJob(ctx, a, s));
       outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
     }
   }
-  return { id: a.id, emails: outcomes };
+  return { id: a.id, pairId: rows[1]?.id ?? null, emails: outcomes };
 }
 
 export function assignmentNoticeJob(ctx: Ctx, a: AssignmentRow, student: Row<'Users'>) {
@@ -210,16 +245,21 @@ export function assignmentNoticeJob(ctx: Ctx, a: AssignmentRow, student: Row<'Us
     version: student.id,
     userId: student.id,
     to: student.email,
-    build: () =>
-      assignmentEmail({
+    build: () => {
+      const minutesOf = (x: AssignmentRow) =>
+        num(x.time_limit_minutes) ?? TIME_LIMITS[x.task_type as TaskType];
+      const pairId = assignmentPairId(ctx, a.id);
+      const pair = pairId ? ctx.db.byId('Assignments', pairId) : undefined;
+      return assignmentEmail({
         to: student.email,
         name: student.name,
-        title: a.title,
-        taskTypeLabel: TASK_TYPE_LABELS[a.task_type as TaskType],
-        minutes: num(a.time_limit_minutes) ?? TIME_LIMITS[a.task_type as TaskType],
+        title: pair ? a.title.replace(/ – Task (1 Academic|2)$/, '') : a.title,
+        taskTypeLabel: pair ? 'Task 1 + Task 2' : TASK_TYPE_LABELS[a.task_type as TaskType],
+        minutes: minutesOf(a) + (pair ? minutesOf(pair) : 0),
         closes: formatForEmail(ctx, a.closes_at, student.timezone),
         url: appUrl(ctx, '/assigned'),
-      }),
+      });
+    },
   };
 }
 
@@ -259,6 +299,12 @@ function adminList(ctx: Ctx) {
     .sort((x, y) => y.createdAt.localeCompare(x.createdAt));
 }
 
+function pairInfo(ctx: Ctx, id: string) {
+  const pairId = assignmentPairId(ctx, id);
+  const p = pairId ? ctx.db.byId('Assignments', pairId) : undefined;
+  return p ? { id: p.id, title: p.title, taskType: p.task_type } : null;
+}
+
 function adminGet(ctx: Ctx, payload: unknown) {
   const r = new Reader(payload);
   const id = r.id('id');
@@ -274,6 +320,7 @@ function adminGet(ctx: Ctx, payload: unknown) {
     essayType: a.essay_type,
     prompt: a.prompt,
     hasImage: Boolean(a.image_file_id),
+    pair: pairInfo(ctx, a.id),
     classIds: classIds(a),
     classLabels: classIds(a).map((c) => classLabels.get(c) ?? c),
     studentIds: studentIds(a),
