@@ -8,6 +8,9 @@ import { runAiJobs } from './aiScoring';
 import { runDailyJob, runHourlyJob } from './triggers';
 import type { DriveService, MailService, ScriptProps, Services, StoredFile } from './services';
 
+/** After this long a one-off "run soon" trigger that has not run is treated as stuck. */
+const RUN_SOON_STALE_MS = 10 * 60 * 1000;
+
 function scriptProps(): ScriptProps {
   const p = PropertiesService.getScriptProperties();
   return {
@@ -114,14 +117,21 @@ function realServices(): Services {
     },
     jobs: {
       runSoon: (handler) => {
-        const waiting = ScriptApp.getProjectTriggers().some(
+        // A one-off trigger that should have run long ago (a failed or skipped run) stays in the
+        // list and used to block the queue for good: replace it when it is older than 10 minutes.
+        const props = PropertiesService.getScriptProperties();
+        const key = `RUN_SOON_AT_${handler}`;
+        const setAt = Number(props.getProperty(key) || 0);
+        const waiting = ScriptApp.getProjectTriggers().filter(
           (t) => t.getHandlerFunction() === handler,
         );
-        if (!waiting)
-          ScriptApp.newTrigger(handler)
-            .timeBased()
-            .after(60 * 1000)
-            .create();
+        if (waiting.length && Date.now() - setAt < RUN_SOON_STALE_MS) return;
+        for (const t of waiting) ScriptApp.deleteTrigger(t);
+        ScriptApp.newTrigger(handler)
+          .timeBased()
+          .after(60 * 1000)
+          .create();
+        props.setProperty(key, String(Date.now()));
       },
     },
     uuid: () => Utilities.getUuid(),
@@ -274,7 +284,15 @@ export function aiJob() {
 
 /** Hourly: send queued email when quota returns; auto-submit abandoned timed tests. */
 export function hourlyJob() {
-  const result = runHourlyJob(realServices());
+  const svc = realServices();
+  const result: Record<string, unknown> = runHourlyJob(svc);
+  // Backup for the one-off scoring trigger: Gemini works through waiting essays every hour too,
+  // so the 24-hour automatic sending always has a result to send.
+  try {
+    result.ai = runAiJobs(svc);
+  } catch (err) {
+    result.ai = `failed: ${(err as Error).message}`;
+  }
   console.log(JSON.stringify(result));
   return result;
 }
