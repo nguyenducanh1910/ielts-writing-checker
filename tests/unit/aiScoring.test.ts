@@ -253,6 +253,34 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     expect(item.ai.status).toBe('done');
   });
 
+  it('scores the essay handed in first, and warns when Gemini jobs wait over 3 hours', () => {
+    const { app, admin, essayId } = prepare();
+    app.call('admin.ai.saveSettings', { geminiKey: KEY }, admin);
+    // An older essay queued after the new one goes first.
+    const older = app.call('admin.queue', {}, admin).items.find((i: any) => i.id !== essayId).id;
+    expect(app.call('admin.ai.queue', { essayIds: [essayId] }, admin).queued).toBe(1);
+    expect(app.call('admin.ai.queue', { essayIds: [older] }, admin).queued).toBe(1);
+    expect(app.call('admin.queue', {}, admin).aiStuck).toEqual({ stuck: 0, oldestHours: 0 });
+    app.svc.advance(4 * 3600000);
+    expect(app.call('admin.queue', {}, admin).aiStuck).toEqual({ stuck: 2, oldestHours: 4 });
+    app.svc.props.PORTAL_SECRET = 's'.repeat(40);
+    expect(app.call('portal.health', { secret: 's'.repeat(40) })).toMatchObject({
+      aiStuck: { stuck: 2 },
+      aiStuckHours: 3,
+    });
+    expect(app.raw('portal.health', { secret: 'x'.repeat(40) }).ok).toBe(false);
+    const firstEssay: string[] = [];
+    const ok = app.svc.http.handler;
+    app.svc.http.handler = (r) => {
+      if (!firstEssay.length) firstEssay.push(r.body);
+      return ok(r);
+    };
+    const olderBody = app.db().byId('Essays', older)!.body.slice(0, 40);
+    runAiJobs(app.svc);
+    expect(firstEssay[0]).toContain(JSON.stringify(olderBody).slice(1, -1).slice(0, 30));
+    expect(app.call('admin.queue', {}, admin).aiStuck.stuck).toBe(0);
+  });
+
   it('a sent result becomes a calibration sample unless the teacher unticked it', () => {
     const { app, admin, essayId } = prepare();
     const score = {
