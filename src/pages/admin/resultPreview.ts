@@ -7,6 +7,7 @@ import { badge, notice } from '../../ui/components';
 import { essayText, highlightLegend } from '../../ui/essayText';
 import { formatBand, formatDateTime } from '../../ui/format';
 import { markdown } from '../../ui/markdown';
+import { downloadDocx, printPdf, type ReportData } from '../../ui/feedbackReport';
 import { tabs } from '../../ui/tabs';
 import { scoreTable } from '../student/essayDetail';
 
@@ -42,6 +43,32 @@ export interface PreviewContent {
     note: string;
   }>;
   rewriteNote: string;
+  /** For the downloadable feedback form. */
+  prompt?: string;
+  submittedAt?: string | null;
+  wordCount?: number;
+  className?: string;
+  title?: string;
+}
+
+function reportData(p: PreviewContent, server: ServerPreview): ReportData {
+  return {
+    studentName: server.studentName,
+    className: p.className,
+    title: p.title,
+    taskType: p.taskType,
+    prompt: p.prompt,
+    submittedAt: p.submittedAt,
+    wordCount: p.wordCount,
+    body: p.body,
+    overall: server.overall,
+    criteria: p.criteria,
+    feedback: p.feedback,
+    generalComment: p.generalComment,
+    errors: p.errors,
+    rewriteNote: p.rewriteNote,
+    rewriteDueAt: server.rewriteDueAt,
+  };
 }
 
 function studentView(p: PreviewContent, server: ServerPreview): HTMLElement {
@@ -226,6 +253,26 @@ export function openResultPreview(
         'div',
         { class: 'actions preview-actions' },
         h('button', { type: 'button', class: 'btn', 'data-back': '' }, 'Back to editing'),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'data-docx': '',
+            title: 'Detailed feedback form (.docx)',
+          },
+          'Download Word',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'data-pdf': '',
+            title: 'Opens the print dialog: choose “Save as PDF”',
+          },
+          'Download PDF',
+        ),
         h('button', { type: 'button', class: 'btn', 'data-send': '' }, sendLabel),
         h('button', { type: 'button', class: 'btn btn-primary', 'data-next': '' }, nextLabel),
         server.delivery === 'send' ? badge(`To: ${server.to}`) : null,
@@ -238,6 +285,13 @@ export function openResultPreview(
       resolve(value);
     };
     dialog.querySelector('[data-back]')!.addEventListener('click', () => close('back'));
+    // Downloading does not save or send anything; the preview stays open.
+    dialog
+      .querySelector('[data-docx]')!
+      .addEventListener('click', () => downloadDocx(reportData(content, server)));
+    dialog
+      .querySelector('[data-pdf]')!
+      .addEventListener('click', () => printPdf(reportData(content, server)));
     dialog.querySelector('[data-send]')!.addEventListener('click', () => close('send'));
     dialog.querySelector('[data-next]')!.addEventListener('click', () => close('next'));
     dialog.addEventListener('cancel', (e) => {
