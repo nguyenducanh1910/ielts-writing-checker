@@ -10,6 +10,7 @@
 //
 // The portal's Apps Script sends the shared secret (Script Property PORTAL_SECRET here,
 // HARPER_SECRET in the portal). Browsers never see it.
+import { AI_STUCK_HOURS, aiQueueHealth } from '../aiScoring';
 import { LIMITS, TASK_TYPES, type TaskType } from '../../../shared/constants';
 import { checkImage } from '../../../shared/image';
 import { countWords } from '../../../shared/wordCount';
@@ -353,7 +354,16 @@ function tagEssays(ctx: Ctx, payload: unknown) {
   return { added, updated };
 }
 
+/** For the class system's morning report: is the Gemini queue moving? */
+function health(ctx: Ctx, payload: unknown) {
+  const r = new Reader(payload);
+  checkSecret(ctx, r);
+  r.done();
+  return { aiStuck: aiQueueHealth(ctx), aiStuckHours: AI_STUCK_HOURS };
+}
+
 export const portalImportActions: Record<string, ActionDef> = {
+  'portal.health': { write: false, handler: (ctx, p) => health(ctx, p) },
   'portal.essays.import': { write: true, handler: (ctx, p) => importEssay(ctx, p) },
   'portal.essays.status': { write: false, handler: (ctx, p) => essaysStatus(ctx, p) },
   'portal.essays.tag': { write: true, handler: (ctx, p) => tagEssays(ctx, p) },

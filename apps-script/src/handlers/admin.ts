@@ -1,4 +1,5 @@
 // Admin queue, scoring page data, Claude drafts, external tool feedback.
+import { aiQueueHealth } from '../aiScoring';
 import { overallBand } from '../../../shared/band';
 import { BATCH_MAX, parseClaudeReply } from '../../../shared/claude';
 import {
@@ -228,6 +229,7 @@ function queue(ctx: Ctx, payload: unknown) {
     portalClasses: portalClassList(ctx, links),
     emailQueued,
     emailFailed,
+    aiStuck: aiQueueHealth(ctx),
   };
 }
 
