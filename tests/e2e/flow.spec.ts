@@ -175,6 +175,13 @@ test('student submits an essay; admin scores it with Claude and an external tool
   ).toBeVisible();
   await expect(preview.getByText(/Band 6\.0/)).toHaveCount(0);
   await expect(preview.getByText(STUDENT_EMAIL).first()).toBeVisible();
+  // The detailed feedback form downloads as Word; the preview stays open.
+  const download = page.waitForEvent('download');
+  await preview.getByRole('button', { name: 'Download Word' }).click();
+  expect((await download).suggestedFilename()).toMatch(
+    /^Nhan xet Writing - .+ - Task 2 - .+\.docx$/,
+  );
+  await expect(preview.getByRole('button', { name: 'Download PDF' })).toBeVisible();
   // Going back changes nothing; nothing was sent.
   await preview.getByRole('button', { name: 'Back to editing' }).click();
   const pre = (await (await page.request.get(`${API}/__test/email-events`)).json()) as unknown[];
