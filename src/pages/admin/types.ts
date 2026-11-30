@@ -97,6 +97,8 @@ export interface QueueResponse {
   portalClasses?: PortalClass[];
   emailQueued: number;
   emailFailed: number;
+  /** Gemini jobs waiting longer than 3 hours (the queue is stuck). */
+  aiStuck?: { stuck: number; oldestHours: number };
 }
 
 export interface CategoryRow {
