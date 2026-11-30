@@ -602,6 +602,20 @@ export function queueAutoDraft(ctx: Ctx, essayId: string): boolean {
   return true;
 }
 
+/** Waiting this long for Gemini means the queue is stuck (warning on the overview and in the report). */
+export const AI_STUCK_HOURS = 3;
+
+/** Gemini jobs queued or running for longer than AI_STUCK_HOURS. */
+export function aiQueueHealth(ctx: Ctx): { stuck: number; oldestHours: number } {
+  if (!jobsReady(ctx.svc)) return { stuck: 0, oldestHours: 0 };
+  const now = ctx.now.getTime();
+  const ages = ctx.db
+    .find('AiJobs', (j) => j.status === 'queued' || j.status === 'running')
+    .map((j) => (now - Date.parse(j.created_at)) / 3600000)
+    .filter((h) => h >= AI_STUCK_HOURS);
+  return { stuck: ages.length, oldestHours: Math.floor(Math.max(0, ...ages)) };
+}
+
 /** Time-driven: score queued essays one by one; schedules itself again if some are left. */
 export function runAiJobs(svc: Services) {
   const start = Date.now();
@@ -621,9 +635,15 @@ export function runAiJobs(svc: Services) {
           });
         }
       }
+      // Essays handed in earliest first, so each gets a result before its 24-hour automatic send.
+      const submitted = (essayId: string) => ctx.db.byId('Essays', essayId)?.submitted_at || '9999';
       const next = ctx.db
         .find('AiJobs', (x) => x.status === 'queued')
-        .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+        .sort(
+          (a, b) =>
+            submitted(a.essay_id).localeCompare(submitted(b.essay_id)) ||
+            a.created_at.localeCompare(b.created_at),
+        )[0];
       if (next)
         ctx.db.update('AiJobs', (x) => x.id === next.id, {
           status: 'running',

@@ -29,6 +29,7 @@ export const PUBLIC_ACTIONS = new Set([
   'portal.essays.tag',
   'portal.signin',
   'portal.classes.ensure',
+  'portal.health',
 ]);
 
 /** Actions for any signed-in user (students and admins). */
