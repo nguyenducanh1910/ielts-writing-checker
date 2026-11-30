@@ -107,7 +107,12 @@ function fakeGoogle(extraProps: Record<string, string> = {}) {
   const globals = {
     console: { log: () => undefined, error: () => undefined },
     PropertiesService: {
-      getScriptProperties: () => ({ getProperty: (k: string) => props[k] ?? null }),
+      getScriptProperties: () => ({
+        getProperty: (k: string) => props[k] ?? null,
+        setProperty: (k: string, v: string) => {
+          props[k] = v;
+        },
+      }),
     },
     SpreadsheetApp: { openById: (id: string) => (id === 'SHEET' ? spreadsheet : null) },
     DriveApp: {
@@ -190,6 +195,7 @@ function fakeGoogle(extraProps: Record<string, string> = {}) {
           timeBased: () => chain,
           everyDays: () => chain,
           everyHours: () => chain,
+          after: () => chain,
           atHour: () => chain,
           inTimezone: () => chain,
           create: () => triggers.push({ handler }),
@@ -253,6 +259,16 @@ describe('Apps Script bundle with fake Google services', () => {
     expect(g.triggers.map((t) => t.handler).sort()).toEqual(['dailyJob', 'hourlyJob']);
     expect(sandbox.dailyJob()).toHaveProperty('reminders');
     expect(sandbox.hourlyJob()).toHaveProperty('emailsSent');
+    expect(sandbox.hourlyJob()).toHaveProperty('ai');
+
+    // A one-off scoring trigger that never ran no longer blocks the Gemini queue.
+    sandbox.PropertiesService.getScriptProperties().setProperty('GEMINI_API_KEY', 'test-key');
+    g.triggers.push({ handler: 'aiJob' }); // left over, set long ago
+    expect(post('admin.ai.queue', { essayIds: [essayId] }, admin).data.queued).toBe(1);
+    expect(g.triggers.filter((t) => t.handler === 'aiJob')).toHaveLength(1);
+    expect(
+      sandbox.PropertiesService.getScriptProperties().getProperty('RUN_SOON_AT_aiJob'),
+    ).toMatch(/^\d+$/);
 
     // The health check, and the email-open image: an unknown token is ignored, the lock is freed.
     expect(JSON.parse(sandbox.doGet().content)).toMatchObject({ ok: true });
