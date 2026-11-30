@@ -14,7 +14,7 @@ async function load() {
     api<QueueResponse>('admin.queue', {}).catch(() => null),
   ]);
   const waiting = queue ? queue.items.filter((x) => !x.scoredAt) : null;
-  return { ov, writing: waiting };
+  return { ov, writing: waiting, aiStuck: queue?.aiStuck ?? null };
 }
 
 function assignmentCard(a: OverviewAssignment): HTMLElement {
@@ -189,7 +189,7 @@ export function overviewPage(): Node {
     { class: 'page cl-page' },
     async(
       load,
-      ({ ov, writing }, reload) => overviewContent(ov, writing, reload),
+      ({ ov, writing, aiStuck }, reload) => overviewContent(ov, writing, reload, aiStuck),
       'Đang tải dữ liệu lớp học…',
     ),
   );
@@ -262,7 +262,12 @@ function syncNowButton(reload: () => void): HTMLElement {
   return h('span', null, btn, status);
 }
 
-function overviewContent(ov: Overview, writing: QueueItem[] | null, reload: () => void): Child[] {
+function overviewContent(
+  ov: Overview,
+  writing: QueueItem[] | null,
+  reload: () => void,
+  aiStuck: QueueResponse['aiStuck'] | null = null,
+): Child[] {
   const writingQueue = writing ? writing.length : null;
   const today = new Date().toLocaleDateString('vi-VN', {
     weekday: 'long',
@@ -285,6 +290,12 @@ function overviewContent(ov: Overview, writing: QueueItem[] | null, reload: () =
       ? notice(
           'warning',
           `Gemini quá tải từ ${viDateTime(ov.aiDownSince)}: bài Speaking và bài viết tay đang chờ chấm (các bài khác vẫn chấm bình thường). Hệ thống tự thử lại mỗi giờ; có thể đổi "Model Gemini" trong sheet Cấu hình sang gemini-flash-lite-latest.`,
+        )
+      : null,
+    aiStuck && aiStuck.stuck
+      ? notice(
+          'error',
+          `${aiStuck.stuck} bài Writing chờ Gemini chấm quá 3 giờ (lâu nhất ${aiStuck.oldestHours} giờ). Hệ thống tự thử lại mỗi giờ; nếu cảnh báo còn đến hôm sau, mở Công cụ Writing → Chấm tự động để kiểm tra khoá Gemini và hạn mức, hoặc chấm tay / Duyệt nhanh trong hàng chờ.`,
         )
       : null,
     newClassesSection(ov.newClasses, ov.templates),
