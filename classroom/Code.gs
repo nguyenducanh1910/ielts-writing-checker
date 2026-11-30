@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-11-28.4';
+const CLASSROOM_VERSION = '2026-11-30.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -5915,6 +5915,17 @@ function healthCheck_() {
     problems.push('Gemini quá tải liên tục từ ' + Utilities.formatDate(new Date(down), Session.getScriptTimeZone(), 'HH:mm dd/MM') +
       ': bài Speaking và bài viết tay đang chờ (các bài khác vẫn chấm). Có thể đổi "Model Gemini" trong Cấu hình sang gemini-flash-lite-latest.');
   }
+  // Hàng chờ Gemini của web Writing: bài chờ chấm quá 3 giờ là hàng chờ bị kẹt (bài sẽ không được tự gửi sau 24 giờ)
+  try {
+    const conn = writingConn_();
+    if (conn) {
+      const wh = callWritingApi_(conn, 'portal.health', {});
+      const st = (wh && wh.aiStuck) || {};
+      if (st.stuck) problems.push(st.stuck + ' bài Writing chờ Gemini chấm quá ' + (wh.aiStuckHours || 3) + ' giờ (lâu nhất ' + st.oldestHours +
+        ' giờ). Hệ thống tự thử lại mỗi giờ; nếu còn kéo dài, vào Công cụ Writing → Chấm tự động kiểm tra khoá Gemini và hạn mức, hoặc chấm tay / Duyệt nhanh.');
+    }
+  } catch (e) { notes.push('Không kiểm tra được hàng chờ Gemini của web Writing: ' + e.message); }
+
   const fns = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
   if (fns.indexOf('hourlyJob') < 0) problems.push('Không thấy trigger chạy mỗi giờ (hourlyJob): bài nộp sẽ không được chấm tự động. Menu IELTS Checker > Bật tự động.');
 
