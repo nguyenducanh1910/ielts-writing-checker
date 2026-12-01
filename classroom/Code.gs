@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-11-30.1';
+const CLASSROOM_VERSION = '2026-12-01.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2041,17 +2041,25 @@ function collectFileParts_(fileIdsCsv, displayText, opts) {
     const gm = geminiMime_(mime, name);
     if (!gm) { notes.push('File "' + name + '" (' + mime + ') chưa hỗ trợ — yêu cầu HS nộp Google Docs/ảnh/PDF/mp3.'); return; }
     const size = f.getSize();
-    if (total + size > 14e6) {
-      // File lớn (ghi âm dài…): tải lên Gemini Files API rồi gửi đường dẫn thay vì nhúng cả file
-      if (size <= GEMINI_UPLOAD_MAX_) {
+    if (total + size > GEMINI_INLINE_MAX_) {
+      // File lớn (ghi âm dài, video…): tải lên Gemini Files API rồi gửi đường dẫn thay vì nhúng cả file.
+      // Lần chạy bị dừng giữa chừng (hết bộ nhớ/thời gian) không bắt được lỗi: đếm số lần thử để 1 file
+      // không chặn mãi các lượt chạy sau.
+      const props = PropertiesService.getScriptProperties();
+      const tryKey = 'GEMINI_UP_TRY_' + id;
+      const tries = Number(props.getProperty(tryKey) || 0);
+      if (size <= GEMINI_UPLOAD_MAX_ && tries < 2) {
+        props.setProperty(tryKey, String(tries + 1));
         try {
-          const uri = uploadGeminiFile_(f.getBlob(), gm, name);
+          const uri = uploadGeminiFile_(f.getBlob(), gm, name, size);
+          props.deleteProperty(tryKey);
           parts.push({ text: '[File: ' + name + ']' });
           parts.push({ file_data: { mime_type: gm, file_uri: uri } });
           return;
         } catch (e) { console.log('Tải file lên Gemini lỗi: ' + e.message); }
       }
-      notes.push('File "' + name + '" quá lớn (' + Math.round(size / 1e6) + 'MB) để chấm tự động.');
+      notes.push('File "' + name + '" quá lớn (' + Math.round(size / 1e6) + 'MB) để chấm tự động' +
+        (tries >= 2 ? ' (đã thử tải lên 2 lần không được)' : '') + '.');
       return;
     }
     total += size;
@@ -2063,16 +2071,20 @@ function collectFileParts_(fileIdsCsv, displayText, opts) {
 
 /** File lớn hơn mức nhúng trực tiếp: tải lên Gemini Files API (UrlFetchApp gửi tối đa ~50MB mỗi lần). */
 const GEMINI_UPLOAD_MAX_ = 45e6;
-function uploadGeminiFile_(blob, mime, name) {
+/** Nhúng trực tiếp (base64) tối đa chừng này mỗi bài; file lớn hơn đi qua Files API (tránh hết bộ nhớ). */
+const GEMINI_INLINE_MAX_ = 7e6;
+function uploadGeminiFile_(blob, mime, name, size) {
   const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
   if (!key) throw new Error('Chưa có Gemini API key');
-  const bytes = blob.getBytes();
+  // Gửi thẳng Blob, không đọc ra mảng byte: file 40MB đọc thành mảng làm Apps Script hết bộ nhớ
+  // (lượt chạy dừng hẳn, mọi bài khác cũng không được chấm).
+  const length = size || blob.getBytes().length;
   // Bước 1: mở phiên tải lên (resumable), lấy đường dẫn tải
   const start = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/upload/v1beta/files', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: {
       'x-goog-api-key': key, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
-      'X-Goog-Upload-Header-Content-Length': String(bytes.length), 'X-Goog-Upload-Header-Content-Type': mime,
+      'X-Goog-Upload-Header-Content-Length': String(length), 'X-Goog-Upload-Header-Content-Type': mime,
     },
     payload: JSON.stringify({ file: { display_name: String(name).slice(0, 100) } }),
   });
@@ -2082,7 +2094,7 @@ function uploadGeminiFile_(blob, mime, name) {
   if (!url) throw new Error('Gemini không mở được phiên tải file (' + start.getResponseCode() + ')');
   // Bước 2: gửi cả file
   const up = UrlFetchApp.fetch(url, {
-    method: 'post', contentType: mime, muteHttpExceptions: true, payload: bytes,
+    method: 'post', contentType: mime, muteHttpExceptions: true, payload: blob,
     headers: { 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' },
   });
   if (up.getResponseCode() !== 200) throw new Error('Gemini nhận file lỗi ' + up.getResponseCode() + ': ' + up.getContentText().slice(0, 200));
