@@ -45,6 +45,12 @@ export interface Overview {
   templates?: Array<{ id: string; name: string }>;
   /** Since when Gemini has been overloaded (ISO), '' when it works. */
   aiDownSince?: string;
+  /** Automatic runs: last successful hourly run, and the last run stopped half-way (out of memory / time). */
+  runHealth?: {
+    lastOk: string;
+    stale: boolean;
+    crash: { name: string; at: string; step: string; msg: string } | null;
+  };
   /** Gemini calls today, last problem, submissions still waiting for a grade. */
   ai?: AiStatus;
   /** "Việc cần làm hôm nay": submissions to check by hand, Forms done but not turned in. */

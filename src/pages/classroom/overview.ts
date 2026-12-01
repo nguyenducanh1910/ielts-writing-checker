@@ -286,6 +286,16 @@ function overviewContent(
       syncNowButton(reload),
       externalLink(ov.sheetUrl, 'Mở Google Sheet ↗', 'btn'),
     ),
+    ov.runHealth?.stale
+      ? notice(
+          'error',
+          h('strong', null, 'Hệ thống đang dừng chạy tự động. '),
+          `Chưa có lượt chạy nào xong từ ${viDateTime(ov.runHealth.lastOk)}: bài nộp mới không được chấm, nhận xét không được gửi. Hãy chụp màn hình này gửi người hỗ trợ kỹ thuật.`,
+          ov.runHealth.crash ? h('p', null, ov.runHealth.crash.msg) : null,
+        )
+      : ov.runHealth?.crash
+        ? notice('warning', `Lưu ý: ${ov.runHealth.crash.msg} Các lượt sau đã chạy lại bình thường.`)
+        : null,
     ov.aiDownSince && Date.now() - Date.parse(ov.aiDownSince) > 3 * 3600e3
       ? notice(
           'warning',
