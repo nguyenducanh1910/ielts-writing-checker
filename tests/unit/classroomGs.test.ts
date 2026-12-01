@@ -1336,6 +1336,11 @@ describe('class system code (classroom/Code.gs)', () => {
   it('uploads a recording over 14MB to the Gemini Files API instead of skipping it', () => {
     const props = memoryProps({ GEMINI_API_KEY: 'k' });
     const calls: Array<[string, any]> = [];
+    const blob = {
+      getBytes: () => {
+        throw new Error('read into memory');
+      },
+    };
     const gs = load({
       PropertiesService: props.service,
       Utilities: { base64Encode: () => 'b64', sleep: () => undefined },
@@ -1368,7 +1373,8 @@ describe('class system code (classroom/Code.gs)', () => {
           getMimeType: () => 'audio/x-m4a',
           getName: () => id + '.m4a',
           getSize: () => (id === 'big' ? 20e6 : 60e6),
-          getBlob: () => ({ getBytes: () => [1, 2, 3] }),
+          // A big recording is sent as a Blob, never read into a byte array (out of memory)
+          getBlob: () => blob,
         }),
       },
       MimeType: { GOOGLE_DOCS: 'gdoc' },
@@ -1381,6 +1387,13 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(res.notes).toEqual(['File "huge.m4a" quá lớn (60MB) để chấm tự động.']);
     expect(calls[0]![1].headers['X-Goog-Upload-Command']).toBe('start');
     expect(calls[1]![1].headers['X-Goog-Upload-Command']).toBe('upload, finalize');
+    expect(calls[1]![1].payload).toBe(blob);
+    expect(calls[0]![1].headers['X-Goog-Upload-Header-Content-Length']).toBe('20000000');
+    // A file whose upload stopped the run twice (no error to catch) is skipped, not retried forever
+    props.service.getScriptProperties().setProperty('GEMINI_UP_TRY_big', '2');
+    expect(gs.collectFileParts_('big', '', { audioOnly: true }).notes).toEqual([
+      'File "big.m4a" quá lớn (20MB) để chấm tự động (đã thử tải lên 2 lần không được).',
+    ]);
     // Groq / Mistral cannot read an uploaded file: they do not grade it instead of Gemini
     expect(gs.callBackupAi_(res.parts)).toBeUndefined();
   });
