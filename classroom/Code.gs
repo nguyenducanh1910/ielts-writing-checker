@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-01.1';
+const CLASSROOM_VERSION = '2026-12-01.3';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -291,9 +291,106 @@ function aiStatus_(subs) {
 }
 
 /** Chạy 1 lượt tự động và cộng thời gian chạy vào tổng của ngày. */
-function trackRun_(fn) {
+function trackRun_(fn, name) {
   const t0 = Date.now();
-  try { return fn(); } finally { try { addRuntime_(Date.now() - t0); } catch (e) { /* bỏ qua */ } }
+  name = name || (fn && fn.name ? String(fn.name).replace(/_$/, '') : 'job');
+  try { runStart_(name); } catch (e) { /* bỏ qua */ }
+  let ok = false;
+  try { const r = fn(); ok = true; return r; } finally {
+    try { addRuntime_(Date.now() - t0); } catch (e) { /* bỏ qua */ }
+    try { runEnd_(name, ok); } catch (e) { /* bỏ qua */ }
+  }
+}
+
+// ---- Theo dõi lượt chạy: phát hiện lượt bị dừng giữa chừng (hết bộ nhớ/thời gian — Apps Script không báo lỗi
+// cho code) và cảnh báo khi lâu không có lượt chạy mỗi giờ nào xong ----
+let RUN_NAME_ = '';
+let RUN_ROW_ = '';
+/** Quá chừng này không có lượt mỗi giờ nào chạy xong: hệ thống coi như đang dừng và cảnh báo. */
+const RUN_STALE_HOURS = 2;
+
+function runStart_(name) {
+  const p = PropertiesService.getScriptProperties();
+  const key = 'RUN_ACTIVE_' + name;
+  const prev = p.getProperty(key);
+  if (prev) {
+    // Lượt trước của cùng việc có ghi "bắt đầu" mà không có "xong" và đã quá giới hạn 6 phút: bị dừng giữa chừng
+    let info = {};
+    try { info = JSON.parse(prev); } catch (e) { /* bỏ qua */ }
+    if (info.at && Date.now() - Date.parse(info.at) > 7 * 60000) {
+      const msg = jobLabel_(name) + ' bắt đầu lúc ' + Utilities.formatDate(new Date(info.at), Session.getScriptTimeZone(), 'HH:mm dd/MM') +
+        ' bị dừng giữa chừng (hết bộ nhớ hoặc quá 6 phút)' + (info.step ? ' — đang ở bước: ' + info.step : '') + '.';
+      log_('Lượt chạy bị dừng', msg);
+      p.setProperty('RUN_LAST_CRASH', JSON.stringify({ name, at: info.at, step: info.step || '', msg }));
+    }
+  }
+  RUN_NAME_ = name;
+  RUN_ROW_ = '';
+  p.setProperty(key, JSON.stringify({ at: new Date().toISOString(), step: '' }));
+}
+
+function runEnd_(name, ok) {
+  const p = PropertiesService.getScriptProperties();
+  p.deleteProperty('RUN_ACTIVE_' + name);
+  if (ok) p.setProperty('RUN_OK_' + name, new Date().toISOString());
+  if (RUN_NAME_ === name) RUN_NAME_ = '';
+}
+
+/** Ghi bước đang làm của lượt chạy hiện tại (để biết lượt bị dừng đang làm gì). Chỉ gọi ở bước tốn thời gian. */
+function setRunStep_(step) {
+  if (!RUN_NAME_) return;
+  try {
+    const p = PropertiesService.getScriptProperties();
+    const key = 'RUN_ACTIVE_' + RUN_NAME_;
+    let info = {};
+    try { info = JSON.parse(p.getProperty(key) || '{}'); } catch (e) { /* bỏ qua */ }
+    info.step = String(step).slice(0, 300);
+    p.setProperty(key, JSON.stringify(info));
+  } catch (e) { /* bỏ qua */ }
+}
+
+function jobLabel_(name) {
+  return { hourlyJob: 'Lượt chạy mỗi giờ', quickSyncJob: 'Lượt cập nhật nhanh', dailyReminderJob: 'Lượt nhắc nhở',
+    dailyReportJob: 'Lượt báo cáo sáng', aiRetryJob: 'Lượt chấm lại AI', gradeSlotJob: 'Lượt chấm theo giờ', writingSyncJob: 'Lượt lấy điểm web Writing' }[name] || name;
+}
+
+/** Tình trạng chạy tự động: lần chạy mỗi giờ thành công gần nhất, lượt bị dừng gần nhất. */
+function runHealth_() {
+  const p = PropertiesService.getScriptProperties();
+  const lastOk = p.getProperty('RUN_OK_hourlyJob') || '';
+  let crash = null;
+  try { crash = JSON.parse(p.getProperty('RUN_LAST_CRASH') || 'null'); } catch (e) { /* bỏ qua */ }
+  const stale = !!lastOk && Date.now() - Date.parse(lastOk) > RUN_STALE_HOURS * 3600e3;
+  // Lượt bị dừng trong 24 giờ qua (sau đó có thể đã chạy lại bình thường)
+  const recentCrash = crash && Date.now() - Date.parse(crash.at) < 24 * 3600e3 ? crash : null;
+  return { lastOk, stale, crash: recentCrash };
+}
+
+/** Mỗi giờ (trigger riêng, chạy rất nhanh): lâu không có lượt chạy nào xong thì email ngay cho giáo viên. */
+function watchdogJob() {
+  const h = runHealth_();
+  const p = PropertiesService.getScriptProperties();
+  if (!h.stale) { p.deleteProperty('WATCHDOG_ALERT_AT'); return 'ok'; }
+  const sent = Number(p.getProperty('WATCHDOG_ALERT_AT') || 0);
+  if (sent && Date.now() - sent < 6 * 3600e3) return 'đã báo';
+  const tz = Session.getScriptTimeZone();
+  const msg = 'Hệ thống lớp học chưa chạy xong lượt tự động nào từ ' + Utilities.formatDate(new Date(h.lastOk), tz, 'HH:mm dd/MM') +
+    ' (quá ' + RUN_STALE_HOURS + ' giờ): bài nộp mới không được chấm, nhận xét không được gửi.' +
+    (h.crash ? '\n\nLượt bị dừng gần nhất: ' + h.crash.msg : '') +
+    '\n\nHãy chụp email này gửi người hỗ trợ kỹ thuật. Hệ thống sẽ nhắc lại sau 6 giờ nếu vẫn chưa chạy lại.';
+  try {
+    MailApp.sendEmail({ to: getConfig_().reportEmail, subject: '⚠ Hệ thống lớp học đang dừng chạy tự động', body: msg });
+    p.setProperty('WATCHDOG_ALERT_AT', String(Date.now()));
+  } catch (e) { /* bỏ qua */ }
+  try { log_('Cảnh báo hệ thống dừng', msg); } catch (e) { /* bỏ qua */ }
+  return msg;
+}
+
+/** Bật trigger watchdogJob nếu chưa có (bản cũ chưa có). */
+function ensureWatchdogTrigger_() {
+  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'watchdogJob')) return '';
+  ScriptApp.newTrigger('watchdogJob').timeBased().everyHours(1).create();
+  return 'Đã bật kiểm tra hệ thống mỗi giờ';
 }
 
 function addRuntime_(ms) {
@@ -395,8 +492,88 @@ function ensureQuickSyncTrigger_() {
   return 'Đã bật cập nhật nhanh mỗi ' + QUICK_SYNC_MINUTES + ' phút';
 }
 
+// ---- Khung giờ chấm: chấm R/L, Writing (trên Classroom), Speaking vào các giờ cố định, hợp với lịch dạy:
+// trước buổi chiều, sau buổi chiều, ngay sau hạn nộp 18h, sau buổi tối (và lượt 2h sáng). Ngoài các giờ này
+// hệ thống vẫn lấy bài nộp mỗi 15 phút/mỗi giờ và chuyển bài Writing sang web chấm (web có lịch riêng).
+const GRADE_SLOTS = ['12:30', '16:40', '18:15', '22:15'];
+
+/** Mốc thời gian (ms) của khung giờ "HH:mm" trong ngày cách hôm nay dayOffset ngày, theo múi giờ của script. */
+function slotMs_(slot, dayOffset) {
+  const tz = Session.getScriptTimeZone();
+  const day = new Date(Date.now() + (dayOffset || 0) * 86400000);
+  const iso = Utilities.formatDate(day, tz, "yyyy-MM-dd'T'") + slot + ':00' + Utilities.formatDate(day, tz, 'XXX');
+  return Date.parse(iso);
+}
+
+/** Khung giờ chấm kế tiếp sau thời điểm fromMs. */
+function nextGradeSlotMs_(fromMs) {
+  for (let d = 0; d <= 2; d++) {
+    const next = GRADE_SLOTS.map(x => slotMs_(x, d)).sort((a, b) => a - b).find(t => t > fromMs + 30000);
+    if (next) return next;
+  }
+  return fromMs + 6 * 3600000;
+}
+
+/** Khung giờ chấm gần nhất đã qua (trong 24 giờ). */
+function lastGradeSlotMs_(nowMs) {
+  const all = [];
+  for (let d = -1; d <= 0; d++) GRADE_SLOTS.forEach(x => all.push(slotMs_(x, d)));
+  return all.filter(t => t <= nowMs).sort((a, b) => b - a)[0] || 0;
+}
+
+/** Một khung giờ chấm đã qua hơn 20 phút mà chưa có lượt chấm nào sau nó (trigger hẹn giờ không chạy). */
+function gradeSlotMissed_() {
+  const now = Date.now();
+  const last = lastGradeSlotMs_(now);
+  if (!last || now - last < 20 * 60000) return false;
+  const ok = Date.parse(PropertiesService.getScriptProperties().getProperty('GRADE_OK_AT') || '') || 0;
+  return ok < last;
+}
+
+/** Hẹn trigger chạy 1 lần cho khung giờ chấm kế tiếp (nếu chưa có, hoặc trigger cũ đã quá giờ mà không chạy). */
+function ensureGradeSlotTrigger_() {
+  const p = PropertiesService.getScriptProperties();
+  const mine = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'gradeSlotJob');
+  const at = Number(p.getProperty('NEXT_GRADE_AT') || 0);
+  if (mine.length === 1 && at > Date.now() - 10 * 60000) return '';
+  mine.forEach(t => ScriptApp.deleteTrigger(t));
+  const next = nextGradeSlotMs_(Date.now());
+  ScriptApp.newTrigger('gradeSlotJob').timeBased().at(new Date(next)).create();
+  p.setProperty('NEXT_GRADE_AT', String(next));
+  return '';
+}
+
+/** Lượt chấm theo khung giờ: lấy bài nộp mới rồi chấm tất cả (R/L, Writing, Speaking), gửi kết quả R/L sau hạn. */
+function gradeSlotJob() { return trackRun_(gradeSlotJob_, 'gradeSlotJob'); }
+function gradeSlotJob_() {
+  const p = PropertiesService.getScriptProperties();
+  p.deleteProperty('NEXT_GRADE_AT');
+  try {
+    withLock_(() => {
+      TABLE_MEMO_ = {};
+      const formCache = {};
+      const tm = stepTimer_();
+      const a = tm('đồng bộ', () => syncAll_({ activeOnly: true }));
+      const rc = safeStep_('Kiểm tra lại Writing', recheckWritingSkips_);
+      const b = tm('chấm', () => gradeAll_({ formCache, light: true }));
+      p.setProperty('GRADE_OK_AT', new Date().toISOString());
+      const d = tm('kết quả R/L', () => safeStep_('Kết quả R/L', () => rlAfterDeadline_({ formCache })));
+      log_('Lượt chấm theo giờ', [a, rc, b, d, tm.report()].filter(String).join(' | '));
+    });
+  } catch (e) {
+    // Lượt khác đang giữ khoá: thử lại sau 5 phút
+    ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'gradeSlotJob').forEach(t => ScriptApp.deleteTrigger(t));
+    const retry = Date.now() + 5 * 60000;
+    ScriptApp.newTrigger('gradeSlotJob').timeBased().at(new Date(retry)).create();
+    p.setProperty('NEXT_GRADE_AT', String(retry));
+    log_('Lượt chấm theo giờ', 'Hệ thống đang bận, chấm lại sau 5 phút (' + e.message + ')');
+    return;
+  }
+  ensureGradeSlotTrigger_();
+}
+
 /** Mỗi 15 phút: lấy bài HS vừa nộp trên Classroom (chỉ bài tập đang mở) rồi chấm phần chấm được ngay. */
-function quickSyncJob() { return trackRun_(quickSyncJob_); }
+function quickSyncJob() { return trackRun_(quickSyncJob_, 'quickSyncJob'); }
 function quickSyncJob_() {
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
   if (hour < 6) return; // đêm khuya: để lượt mỗi giờ lo, tiết kiệm thời gian chạy trong ngày
@@ -411,7 +588,8 @@ function quickSyncJob_() {
   TABLE_MEMO_ = {};
   try {
     const a = syncAll_({ activeOnly: true });
-    const b = gradeAll_({ quick: true });
+    const b = gradeAll_({ quick: true, webOnly: true });
+    safeStep_('Lịch chấm', ensureGradeSlotTrigger_);
     const changed = /\((?!0 mới\))/.test(a) || /\d+ đổi trạng thái/.test(a);
     const graded = /[1-9]\d* bài R\/L|[1-9]\d* lượt AI|bài Writing gửi lên web|lỗi/.test(b);
     if (changed || graded) log_('Cập nhật nhanh', a + ' | ' + b);
@@ -436,9 +614,11 @@ function syncNow_() {
   }
 }
 
-function hourlyJob() { return trackRun_(hourlyJob_); }
+function hourlyJob() { return trackRun_(hourlyJob_, 'hourlyJob'); }
 function hourlyJob_() {
   safeStep_('Cập nhật nhanh', ensureQuickSyncTrigger_);
+  safeStep_('Kiểm tra hệ thống', ensureWatchdogTrigger_);
+  safeStep_('Lịch chấm', ensureGradeSlotTrigger_);
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
   // Đêm khuya (1h–5h): chỉ kiểm tra sao lưu tuần và chạy đầy đủ 1 lượt lúc 2h sáng để tiết kiệm hạn mức 90 phút/ngày
   if (hour >= 1 && hour <= 5 && hour !== 2) {
@@ -464,7 +644,10 @@ function hourlyJob_() {
     if (bk) log_('Sao lưu', bk);
     const ar = hour === 2 ? tm('lưu trữ', () => safeStep_('Lưu trữ bài cũ', archiveOldSubmissions_)) : '';
     const rc = safeStep_('Kiểm tra lại Writing', recheckWritingSkips_);
-    const b = tm('chấm', () => gradeAll_({ formCache, light: !deep }));
+    // Chấm đầy đủ lúc 2h sáng, hoặc khi một khung giờ chấm bị lỡ (trigger không chạy); còn lại chỉ gửi Writing lên web
+    const fullGrade = hour === 2 || gradeSlotMissed_();
+    const b = tm('chấm', () => gradeAll_({ formCache, light: !deep, webOnly: !fullGrade }));
+    if (fullGrade) PropertiesService.getScriptProperties().setProperty('GRADE_OK_AT', new Date().toISOString());
     const w = tm('điểm web Writing', () => syncWritingScores_());
     const wt = safeStep_('Gắn lớp cho web Writing', tagWritingEssays_);
     const aa = getConfig_().autoSend ? safeStep_('Tự duyệt', autoApproveOverdue_) : '';
@@ -500,6 +683,7 @@ function stepTimer_() {
   const t0 = Date.now(), parts = [];
   const tm = (label, fn) => {
     const s0 = Date.now();
+    setRunStep_(label);
     try { return fn(); } finally { parts.push([label, Date.now() - s0]); }
   };
   tm.report = () => {
@@ -524,12 +708,12 @@ function penaltyChange_(force) {
   return { sig, changed: force || PropertiesService.getScriptProperties().getProperty('PENALTY_SIG') !== sig };
 }
 
-function dailyReminderJob() { return trackRun_(dailyReminderJob_); }
+function dailyReminderJob() { return trackRun_(dailyReminderJob_, 'dailyReminderJob'); }
 function dailyReminderJob_() {
   withLock_(() => { syncAll_(); log_('Nhắc nhở', sendReminders_()); });
 }
 
-function dailyReportJob() { return trackRun_(dailyReportJob_); }
+function dailyReportJob() { return trackRun_(dailyReportJob_, 'dailyReportJob'); }
 function dailyReportJob_() {
   withLock_(() => {
     const cfg = getConfig_();
@@ -549,12 +733,15 @@ function installTriggers() {
   PropertiesService.getScriptProperties().setProperty('QUICK_SYNC_EVERY', String(QUICK_SYNC_MINUTES));
   ScriptApp.newTrigger('dailyReminderJob').timeBased().atHour(cfg.remindHour).everyDays(1).inTimezone(tz).create();
   ScriptApp.newTrigger('dailyReportJob').timeBased().atHour(cfg.reportHour).everyDays(1).inTimezone(tz).create();
-  SpreadsheetApp.getUi().alert('Đã bật chạy tự động:\n• Mỗi ' + QUICK_SYNC_MINUTES + ' phút (6h–24h): cập nhật bài HS vừa nộp + chấm R/L, gửi bài Writing lên web\n• Mỗi giờ: đồng bộ + chấm bài + gửi nhận xét đã duyệt + gửi kết quả R/L và phân tích câu hỏi khi hết hạn\n' +
+  ScriptApp.newTrigger('watchdogJob').timeBased().everyHours(1).create();
+  PropertiesService.getScriptProperties().deleteProperty('NEXT_GRADE_AT');
+  ensureGradeSlotTrigger_();
+  SpreadsheetApp.getUi().alert('Đã bật chạy tự động:\n• Mỗi ' + QUICK_SYNC_MINUTES + ' phút (6h–24h): cập nhật bài HS vừa nộp, gửi bài Writing lên web\n• Chấm bài lúc ' + GRADE_SLOTS.join(', ') + ' và 2h sáng\n• Mỗi giờ: đồng bộ + gửi nhận xét đã duyệt + gửi kết quả R/L và phân tích câu hỏi khi hết hạn\n' +
     '• ' + cfg.remindHour + 'h hằng ngày: nhắc HS chưa nộp\n• ' + cfg.reportHour + 'h hằng ngày: báo cáo cho bạn');
 }
 
 function removeTriggers(silent) {
-  const names = ['hourlyJob', 'quickSyncJob', 'dailyReminderJob', 'dailyReportJob'];
+  const names = ['hourlyJob', 'quickSyncJob', 'dailyReminderJob', 'dailyReportJob', 'watchdogJob', 'gradeSlotJob'];
   ScriptApp.getProjectTriggers()
     .filter(t => names.indexOf(t.getHandlerFunction()) >= 0)
     .forEach(t => ScriptApp.deleteTrigger(t));
@@ -1126,7 +1313,10 @@ function detectSkill_(text) {
 // ---------------------------------------------------------------------------
 // CHẤM BÀI
 // ---------------------------------------------------------------------------
-/** opts.quick: bỏ qua bài AI đang "Chờ:" (để lượt thử lại 20 phút / mỗi giờ lo), tránh gọi AI dồn dập. */
+/**
+ * opts.quick: bỏ qua bài AI đang "Chờ:" (để lượt thử lại 20 phút / mỗi giờ lo), tránh gọi AI dồn dập.
+ * opts.webOnly: chỉ gửi bài Writing lên web chấm (ngoài khung giờ chấm, xem GRADE_SLOTS).
+ */
 function gradeAll_(opts) {
   opts = opts || {};
   const cfg = getConfig_();
@@ -1154,6 +1344,9 @@ function gradeAll_(opts) {
     const isWeb = /^Writing/.test(skill) && cfg.writingViaWeb && !writingPartOf_(cw, skill);
     const isAI = !isWeb && /^Writing|^Speaking/.test(skill);
     if (!isRL && !isAI && !isWeb) continue;
+    // Ngoài khung giờ chấm: chỉ chuyển bài Writing lên web (web có lịch chấm riêng), không chấm R/L, Speaking
+    if (opts.webOnly && !isWeb) continue;
+    RUN_ROW_ = r[S['Học sinh']] + ' — ' + r[S['Bài tập']] + ' — ' + skill;
     // R/L làm trên Form: chấm ngay khi có câu trả lời, kể cả khi HS chưa bấm "Nộp" trên Classroom.
     // Lượt cập nhật nhanh và lượt mỗi giờ (opts.light) chỉ mở Form của bài đang mở / vừa hết hạn (≤ 2 ngày);
     // bài cũ hơn (HS chưa làm Form) để lượt đầy đủ mỗi 6 giờ dò — mở Form là bước tốn thời gian nhất.
@@ -2041,6 +2234,7 @@ function collectFileParts_(fileIdsCsv, displayText, opts) {
     const gm = geminiMime_(mime, name);
     if (!gm) { notes.push('File "' + name + '" (' + mime + ') chưa hỗ trợ — yêu cầu HS nộp Google Docs/ảnh/PDF/mp3.'); return; }
     const size = f.getSize();
+    if (size > 2e6) setRunStep_('chấm ' + (RUN_ROW_ || 'bài') + ': đọc file "' + name + '" (' + Math.round(size / 1e6) + 'MB)');
     if (total + size > GEMINI_INLINE_MAX_) {
       // File lớn (ghi âm dài, video…): tải lên Gemini Files API rồi gửi đường dẫn thay vì nhúng cả file.
       // Lần chạy bị dừng giữa chừng (hết bộ nhớ/thời gian) không bắt được lỗi: đếm số lần thử để 1 file
@@ -2265,7 +2459,7 @@ function scheduleAiRetry_() {
 }
 
 /** Lượt chấm lại khi Gemini quá tải (chỉ chấm, không đồng bộ lại lớp). */
-function aiRetryJob() { return trackRun_(aiRetryJob_); }
+function aiRetryJob() { return trackRun_(aiRetryJob_, 'aiRetryJob'); }
 function aiRetryJob_() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aiRetryJob').forEach(t => ScriptApp.deleteTrigger(t));
   try {
@@ -2927,7 +3121,7 @@ function scheduleWritingSync_() {
 }
 
 /** Lượt lấy điểm Writing được hẹn khi hệ thống đang bận. */
-function writingSyncJob() { return trackRun_(writingSyncJob_); }
+function writingSyncJob() { return trackRun_(writingSyncJob_, 'writingSyncJob'); }
 function writingSyncJob_() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'writingSyncJob').forEach(t => ScriptApp.deleteTrigger(t));
   try {
@@ -5938,6 +6132,11 @@ function healthCheck_() {
     }
   } catch (e) { notes.push('Không kiểm tra được hàng chờ Gemini của web Writing: ' + e.message); }
 
+  const rh = runHealth_();
+  if (rh.stale) problems.push('Chưa có lượt chạy tự động nào xong từ ' + Utilities.formatDate(new Date(rh.lastOk), Session.getScriptTimeZone(), 'HH:mm dd/MM') +
+    ': bài mới không được chấm.' + (rh.crash ? ' ' + rh.crash.msg : ''));
+  else if (rh.crash) problems.push(rh.crash.msg);
+
   const fns = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
   if (fns.indexOf('hourlyJob') < 0) problems.push('Không thấy trigger chạy mỗi giờ (hourlyJob): bài nộp sẽ không được chấm tự động. Menu IELTS Checker > Bật tự động.');
 
@@ -6416,6 +6615,7 @@ function portalOverview_() {
       lastBackup: PropertiesService.getScriptProperties().getProperty('LAST_BACKUP_MS') ? new Date(Number(PropertiesService.getScriptProperties().getProperty('LAST_BACKUP_MS'))).toISOString() : '' },
     newClasses: pNewCourses_(),
     aiDownSince: PropertiesService.getScriptProperties().getProperty('AI_DOWN_SINCE') || '',
+    runHealth: runHealth_(),
     ai: aiStatus_(subs),
     todoItems: (function () { const tl = todoLists_(subs, cfg); return { manual: tl.manual.slice(0, 30), formPending: tl.formPending.slice(0, 30) }; })(),
     templates: courses.filter(c => c.penaltyLink).map(c => ({ id: c.id, name: c.name })),
