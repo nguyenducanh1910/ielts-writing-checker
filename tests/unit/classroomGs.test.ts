@@ -52,6 +52,99 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(load().__.CLASSROOM_VERSION).toBe(CLASSROOM_VERSION);
   });
 
+  it('notices a run stopped half-way and warns when no run has finished for 2 hours', () => {
+    const props = memoryProps();
+    const mails: any[] = [];
+    const gs = load({
+      PropertiesService: props.service,
+      Utilities: { formatDate: (d: Date) => d.toISOString().slice(11, 16) },
+      MailApp: { sendEmail: (m: any) => mails.push(m) },
+    });
+    const logs: string[][] = [];
+    gs.log_ = (e: string, d: string) => logs.push([e, d]);
+    gs.addRuntime_ = () => undefined;
+    gs.getConfig_ = () => ({ reportEmail: 't@example.com' });
+    // A normal run: marked finished
+    gs.trackRun_(() => 1, 'hourlyJob');
+    expect(props.data.RUN_ACTIVE_hourlyJob).toBeUndefined();
+    expect(props.data.RUN_OK_hourlyJob).toBeTruthy();
+    expect(gs.runHealth_()).toMatchObject({ stale: false, crash: null });
+    // A run that died (out of memory) leaves its "started" mark and the step it was on
+    props.data.RUN_ACTIVE_hourlyJob = JSON.stringify({
+      at: new Date(Date.now() - 20 * 60000).toISOString(),
+      step: 'chấm Hà Thu — L27 LS — Speaking: đọc file "a.mp4" (40MB)',
+    });
+    gs.trackRun_(() => 1, 'hourlyJob');
+    expect(logs.find((l) => l[0] === 'Lượt chạy bị dừng')![1]).toContain('đọc file "a.mp4" (40MB)');
+    expect(gs.runHealth_().crash.msg).toContain('Lượt chạy mỗi giờ');
+    // A run that throws is not counted as finished
+    const before = props.data.RUN_OK_hourlyJob;
+    expect(() =>
+      gs.trackRun_(() => {
+        throw new Error('x');
+      }, 'hourlyJob'),
+    ).toThrow();
+    expect(props.data.RUN_OK_hourlyJob).toBe(before);
+    // No finished run for 3 hours: one alert email, not repeated within 6 hours
+    props.data.RUN_OK_hourlyJob = new Date(Date.now() - 3 * 3600e3).toISOString();
+    expect(gs.runHealth_().stale).toBe(true);
+    gs.watchdogJob();
+    gs.watchdogJob();
+    expect(mails).toHaveLength(1);
+    expect(mails[0].subject).toContain('đang dừng chạy tự động');
+    expect(mails[0].body).toContain('a.mp4');
+    // Back to normal: the alert can be sent again next time
+    props.data.RUN_OK_hourlyJob = new Date().toISOString();
+    expect(gs.watchdogJob()).toBe('ok');
+    expect(props.data.WATCHDOG_ALERT_AT).toBeUndefined();
+  });
+
+  it('grades at the set times of day and catches up a missed one', () => {
+    const props = memoryProps();
+    const triggers: any[] = [];
+    const vn = (d: Date) => new Date(d.getTime() + 7 * 3600e3).toISOString();
+    const gs = load({
+      PropertiesService: props.service,
+      Utilities: {
+        formatDate: (d: Date, _tz: string, f: string) =>
+          f === 'XXX' ? '+07:00' : vn(d).slice(0, 10) + 'T',
+      },
+      ScriptApp: {
+        getProjectTriggers: () => triggers,
+        deleteTrigger: (t: any) => triggers.splice(triggers.indexOf(t), 1),
+        newTrigger: (h: string) => ({
+          timeBased: () => ({
+            at: (d: Date) => ({
+              create: () => triggers.push({ getHandlerFunction: () => h, at: d }),
+            }),
+          }),
+        }),
+      },
+    });
+    const now = Date.now();
+    const next = gs.nextGradeSlotMs_(now);
+    expect(next).toBeGreaterThan(now);
+    expect(next - now).toBeLessThanOrEqual(24 * 3600e3);
+    expect(['12:30', '16:40', '18:15', '22:15']).toContain(vn(new Date(next)).slice(11, 16));
+    expect(gs.lastGradeSlotMs_(now)).toBeLessThanOrEqual(now);
+    // One trigger for the next slot, not duplicated
+    gs.ensureGradeSlotTrigger_();
+    gs.ensureGradeSlotTrigger_();
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0].at.getTime()).toBe(next);
+    // A trigger whose time passed long ago without running is replaced
+    props.data.NEXT_GRADE_AT = String(now - 3600e3);
+    gs.ensureGradeSlotTrigger_();
+    expect(triggers).toHaveLength(1);
+    expect(Number(props.data.NEXT_GRADE_AT)).toBe(next);
+    // A slot passed an hour ago with no grading after it: the hourly run grades instead
+    gs.lastGradeSlotMs_ = () => now - 3600e3;
+    props.data.GRADE_OK_AT = new Date(now - 3 * 3600e3).toISOString();
+    expect(gs.gradeSlotMissed_()).toBe(true);
+    props.data.GRADE_OK_AT = new Date(now - 30 * 60000).toISOString();
+    expect(gs.gradeSlotMissed_()).toBe(false);
+  });
+
   it('reads AI answers with extra text around the JSON', () => {
     const gs = load();
     expect(gs.tryParseJson_('{"a":1}')).toEqual({ a: 1 });
@@ -110,6 +203,7 @@ describe('class system code (classroom/Code.gs)', () => {
     let b = 'Chấm: 0 bài R/L, 0 lượt AI';
     gs.syncAll_ = () => a;
     gs.gradeAll_ = () => b;
+    gs.ensureGradeSlotTrigger_ = () => '';
     gs.log_ = (title: string, text: string) => logs.push(`${title}: ${text}`);
     gs.quickSyncJob();
     expect(logs).toHaveLength(0);
