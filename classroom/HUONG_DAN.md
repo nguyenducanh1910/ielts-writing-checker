@@ -284,3 +284,8 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
   đã lọc sẵn đúng kỹ năng.
 - Trang Bài nộp có thêm ô lọc **Kỹ năng** (Reading, Listening, Writing, Speaking).
 - Bài viết full Task 1 / Task 2 vẫn ở ô **Writing chờ chấm** như cũ.
+
+## 13. Cập nhật 03/12: nhận dòng "WRITING TASK 2 – Answer"
+
+- File Writing có thể ghi dòng chỗ viết bài là `TASK 2 – Answer` hoặc `WRITING TASK 2 – Answer` (cả dòng "(continued)").
+- Dòng `Number of words:` / `Word count:` ở cuối file không bị tính là bài làm: HS để trống vẫn được báo là chưa viết.

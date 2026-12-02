@@ -79,7 +79,8 @@ Listening / Writing / Speaking (ghi âm mẫu của bài RS phải có chữ Spe
 (tạo ảnh bảng, đưa số liệu vào đề) · `2026-11-28.4` đề luyện Introduction/Overview · Giao full test Task 1 + Task 2 (2 bài liên kết, email gộp, band
 tổng) · Tải form nhận xét Word/PDF ở màn xem trước · Tự gửi Writing sau 12h (trước là 24h) · Gemini chấm bài cũ
 trước · `2026-12-01.3` theo dõi lượt chạy + chấm theo khung giờ · `2026-12-03.1` ô "Writing chờ duyệt" (bài luyện từng phần)
-tách khỏi "Speaking chờ duyệt", lọc theo kỹ năng ở trang Bài nộp.
+tách khỏi "Speaking chờ duyệt", lọc theo kỹ năng ở trang Bài nộp · `2026-12-03.2` nhận dòng mốc "WRITING TASK n –
+Answer", bỏ dòng "Number of words" khỏi bài làm.
 
 ## Việc còn mở
 

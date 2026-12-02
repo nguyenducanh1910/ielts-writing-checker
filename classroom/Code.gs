@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.1';
+const CLASSROOM_VERSION = '2026-12-03.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -4247,7 +4247,10 @@ function scaleLevel_(scale, correct, total) {
 }
 
 // ---- Phân tích file Writing ----------------------------------------------------
-const ANSWER_MARK_ = { 1: /^TASK\s*1\s*(?:[–—:-]\s*)?Answer\b/i, 2: /^TASK\s*2\s*(?:[–—:-]\s*)?Answer\b/i };
+// Dòng mốc chỗ HS viết bài: "TASK 2 – Answer", cũng nhận "WRITING TASK 2 – Answer" (đề Lesson 30, 03/12)
+const ANSWER_MARK_ = { 1: /^(?:WRITING\s+)?TASK\s*1\s*(?:[–—:-]\s*)?Answer\b/i, 2: /^(?:WRITING\s+)?TASK\s*2\s*(?:[–—:-]\s*)?Answer\b/i };
+/** Tiêu đề đề bài "WRITING TASK n" (không phải dòng mốc "WRITING TASK n – Answer"). */
+const TASK_HEAD_ = n => new RegExp('^WRITING TASK\\s*' + n + '\\b(?!\\s*(?:[–—:-]\\s*)?Answer\\b)', 'i');
 function parseWriting_(paras) {
   // Xuống dòng mềm (Shift+Enter: <w:br/> trong Word, \u000b trong Google Docs) nằm chung 1 <w:p>: tách thành dòng riêng để nhận đúng dòng mốc.
   paras = (paras || []).reduce((acc, p) => acc.concat(String(p).split(/[\r\n\u000b]+/).map(s => s.trim()).filter(String)), []);
@@ -4256,7 +4259,7 @@ function parseWriting_(paras) {
   paras = paras.reduce((acc, p) => {
     let rest = p;
     for (let k = 0; k < 5; k++) {
-      const m = rest.match(/^(TASK\s*[12]\s*(?:[–—:-]\s*)?Answer(?:\s*\(continued\))?)\s*(.*)$/i);
+      const m = rest.match(/^((?:WRITING\s+)?TASK\s*[12]\s*(?:[–—:-]\s*)?Answer(?:\s*\(continued\))?)\s*(.*)$/i);
       if (!m || !m[2] || /^s\b/i.test(m[2])) break;
       acc.push(m[1]);
       rest = m[2].trim();
@@ -4265,11 +4268,11 @@ function parseWriting_(paras) {
     return acc;
   }, []);
   const idx = re => paras.findIndex(p => re.test(p));
-  const t1 = idx(/^WRITING TASK 1\b/i), t2 = idx(/^WRITING TASK 2\b/i);
+  const t1 = idx(TASK_HEAD_(1)), t2 = idx(TASK_HEAD_(2));
   // Dòng mốc "TASK 2 – Answer"; HS hay sửa thành "TASK 2 Answer" / "Task 2: Answer" (lấy dòng mốc đầu tiên,
   // các dòng "(continued)" phía sau được bỏ khi ghép bài)
   const a1 = idx(ANSWER_MARK_[1]), a2 = idx(ANSWER_MARK_[2]);
-  const clean = arr => arr.filter(p => !/^(TASK\s*[12]\s*(?:[–—:-]\s*)?Answer|Word count|You should spend|Write at least|Write about the following)/i.test(p) &&
+  const clean = arr => arr.filter(p => !/^((?:WRITING\s+)?TASK\s*[12]\s*(?:[–—:-]\s*)?Answer|Word count|Number of words|Số từ\s*:|You should spend|Write at least|Write about the following)/i.test(p) &&
     !/^[-_.…\s]+$/.test(p) && !/^\d{1,2}$/.test(p));
   const slice = (s, e) => (s < 0 ? [] : paras.slice(s + 1, e < 0 ? undefined : e));
     const end = (s, cands) => cands.filter(x => x > s).sort((x, y) => x - y)[0];
@@ -4283,7 +4286,7 @@ function parseWriting_(paras) {
   const region = (t, stop) => {
     const all = slice(t, t < 0 ? -1 : (stop || -1));
     // Một Task có thể gồm nhiều biểu đồ: "WRITING TASK 1 – CHART 1", "WRITING TASK 1 – CHART 2"… mỗi phần có đề và bài riêng
-    let heads = [-1].concat(all.map((p, i) => (/^WRITING TASK\s*[12]\b/i.test(p) ? i : -1)).filter(i => i >= 0));
+    let heads = [-1].concat(all.map((p, i) => (TASK_HEAD_('[12]').test(p) ? i : -1)).filter(i => i >= 0));
     // Trang bìa cũng có dòng "WRITING TASK 1" giống tiêu đề đề bài: chỉ giữ phần cuối cùng mang cùng tiêu đề
     const headText = h => String(h >= 0 ? all[h] : (t >= 0 ? paras[t] : '')).replace(/\s+/g, ' ').trim().toLowerCase();
     heads = heads.filter((h, k) => !heads.slice(k + 1).some(x => headText(x) === headText(h)));
@@ -4296,7 +4299,7 @@ function parseWriting_(paras) {
       // Ngay sau dòng hướng dẫn có thể là tên bảng / ô của bảng số liệu (đề Task 1 dạng bảng): vẫn thuộc đề
       if (li >= 0) {
         const dataLike = p => { const n = (String(p).match(/\S+/g) || []).length; return n <= 4 || (n < 12 && /\d/.test(p) && !/[.!?]$/.test(String(p).trim())); };
-        const areaLine = p => LABEL.test(String(p).trim()) || /^Word count\b/i.test(String(p).trim());
+        const areaLine = p => LABEL.test(String(p).trim()) || /^(Word count|Number of words)\b/i.test(String(p).trim());
         while (li + 1 < sec.length && dataLike(sec[li + 1]) && !areaLine(sec[li + 1]) && !ANSWER_MARK_[1].test(sec[li + 1]) && !ANSWER_MARK_[2].test(sec[li + 1])) li++;
         // Đề không có dòng "TASK n – Answer" nhưng có chỗ để HS viết ngay dưới đề (nhãn Introduction/Overview…, dòng Word count)
         if (sec.slice(li + 1).some(areaLine)) area = true;

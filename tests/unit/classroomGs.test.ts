@@ -645,6 +645,52 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.parseWriting_(file.slice(0, 7)).hasMarkers).toBe(false);
   });
 
+  it('reads "WRITING TASK 2 – Answer" answer lines (Writing S.docx, Lesson 30)', () => {
+    const gs = load();
+    // Paragraphs of the teacher's file, empty lines left out as Word does not keep them as text
+    const file = [
+      'IELTS WRITING – PRACTICE TEST',
+      'Level: Band 5.5 – 6.0   |   Lesson 30: Review – Writing Task 2 (Argumentative essay)',
+      'WRITING TASK 2',
+      'TIME   40 MINUTES',
+      'INSTRUCTIONS TO CANDIDATES',
+      'Write your answer on the lined pages. Write at least 250 words.',
+      'INFORMATION FOR CANDIDATES',
+      'Task 2 contributes twice as much as Task 1 to the Writing score in the real test.',
+      'WRITING TASK 2',
+      'You should spend about 40 minutes on this task.',
+      'Write about the following topic:',
+      'Many people think that playing games on mobile phones, tablets and other portable devices is bad for the players themselves and for the society they live in.',
+      'Do you agree or disagree?',
+      'Give reasons for your answer and include any relevant examples from your own knowledge or experience.',
+      'Write at least 250 words.',
+      'WRITING TASK 2 – Answer',
+    ];
+    const tail = ['WRITING TASK 2 – Answer (continued)', 'Number of words:'];
+    const blank = gs.parseWriting_(file.concat(tail));
+    expect(blank.hasMarkers).toBe(true);
+    expect(blank.mark2).toBe(true);
+    expect(blank.task2Prompt).toContain('Many people think that playing games');
+    expect(blank.task2Prompt).toContain('Do you agree or disagree?');
+    expect(blank.task2Prompt).not.toMatch(/Answer/);
+    // Nothing written: the "Number of words:" line is not an essay
+    expect(blank.task2Answer).toBe('');
+    const done = gs.parseWriting_(
+      file.concat(
+        ['Mobile games are popular among teenagers.', 'However, they can be harmful.'],
+        tail.slice(0, 1),
+        ['In conclusion, moderation is key.', 'Number of words: 260'],
+      ),
+    );
+    expect(done.task2Answer).toContain('Mobile games are popular among teenagers.');
+    expect(done.task2Answer).toContain('In conclusion, moderation is key.');
+    expect(done.task2Answer).not.toMatch(/continued|Number of words/);
+    // A heading "WRITING TASK 2" alone is still a prompt heading, not an answer line
+    expect(
+      gs.parseWriting_(['WRITING TASK 2', 'Topic?', 'Write at least 250 words.']).hasMarkers,
+    ).toBe(false);
+  });
+
   it('takes the essay written above the answer line when the answer part is empty (Nhi Thảo, K232)', () => {
     const gs = load();
     const essay =
