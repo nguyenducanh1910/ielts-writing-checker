@@ -34,7 +34,9 @@ chấm Speaking, nhắc nộp, file phạt, báo cáo sáng, email ôn tập Ch�
   `deploy-gas.yml` chạy khi `apps-script/**` hoặc `classroom/**` đổi và đẩy lên Apps Script bằng clasp
   (secret `CLASPRC_JSON`).
 - **Không đẩy trong khung 17h–23h (giờ Việt Nam)**, giờ học sinh nộp bài nhiều nhất, trừ khi thầy bảo đẩy ngay.
-- **Trước khi đẩy:** `npm run lint`, `npm test`, `npm run build`; sửa giao diện thì chạy thêm `npm run e2e`.
+- **Trước khi đẩy:** `npm run lint`, `npm test`, `npm run build`; sửa giao diện thì chạy thêm `npm run e2e` (nếu
+  Playwright báo thiếu trình duyệt mà không tải được, trỏ `/opt/pw-browsers/chromium_headless_shell-<bản cần>` sang bản
+  đã có sẵn).
 - **Sửa `classroom/Code.gs`:** tăng `CLASSROOM_VERSION` ở đầu file **và** trong `src/versions.ts` cho giống nhau
   (có test kiểm tra). Dạng `YYYY-MM-DD.N`; commit ghi cùng mã phiên bản.
 - **Sau khi đẩy:** xem GitHub Actions xanh, chờ lượt chạy kế tiếp rồi kiểm tra sheet _Nhật ký_ (hoặc lịch sử chạy
@@ -76,7 +78,8 @@ Speaking (RS), Reading + Listening (RL), Writing + Speaking (WS); tên file tron
 Listening / Writing / Speaking (ghi âm mẫu của bài RS phải có chữ Speaking) · `2026-11-28.3` Task 1 dạng bảng Word
 (tạo ảnh bảng, đưa số liệu vào đề) · `2026-11-28.4` đề luyện Introduction/Overview · Giao full test Task 1 + Task 2 (2 bài liên kết, email gộp, band
 tổng) · Tải form nhận xét Word/PDF ở màn xem trước · Tự gửi Writing sau 12h (trước là 24h) · Gemini chấm bài cũ
-trước · `2026-12-01.3` theo dõi lượt chạy + chấm theo khung giờ.
+trước · `2026-12-01.3` theo dõi lượt chạy + chấm theo khung giờ · `2026-12-03.1` ô "Writing chờ duyệt" (bài luyện từng phần)
+tách khỏi "Speaking chờ duyệt", lọc theo kỹ năng ở trang Bài nộp.
 
 ## Việc còn mở
 

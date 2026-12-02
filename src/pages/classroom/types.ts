@@ -33,7 +33,15 @@ export interface Overview {
   teacherName: string;
   sheetUrl: string;
   classes: ClassInfo[];
-  todo: { review: number; approved: number; error: number; web: number };
+  /** review = all AI-graded rows waiting for approval; reviewSpeaking / reviewWriting split it by skill (older back ends omit them). */
+  todo: {
+    review: number;
+    reviewSpeaking?: number;
+    reviewWriting?: number;
+    approved: number;
+    error: number;
+    web: number;
+  };
   assignments: OverviewAssignment[];
   log: Array<{ at: string; event: string; detail: string }>;
   /** Last daily health check (null: never ran). */

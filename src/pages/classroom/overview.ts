@@ -278,6 +278,9 @@ function overviewContent(
   const t = ov.todo;
   const upcoming = ov.assignments.filter((a) => Date.parse(a.dueAt) >= Date.now());
   const recent = ov.assignments.filter((a) => Date.parse(a.dueAt) < Date.now()).reverse();
+  // Older back ends send only the total: count it all as Speaking then.
+  const reviewWriting = t.reviewWriting ?? 0;
+  const reviewSpeaking = t.reviewSpeaking ?? t.review - reviewWriting;
   return [
     pageHeader(
       ov.teacherName ? `Chào ${ov.teacherName}` : 'Tổng quan',
@@ -314,10 +317,16 @@ function overviewContent(
       'div',
       { class: 'cl-stats' },
       statTile({
-        value: t.review,
+        value: reviewSpeaking,
         label: 'Speaking chờ duyệt',
-        href: '/lop/bai-nop?view=review',
-        tone: t.review ? 'warn' : 'ok',
+        href: '/lop/bai-nop?view=review&skill=Speaking',
+        tone: reviewSpeaking ? 'warn' : 'ok',
+      }),
+      statTile({
+        value: reviewWriting,
+        label: 'Writing chờ duyệt',
+        href: '/lop/bai-nop?view=review&skill=Writing',
+        tone: reviewWriting ? 'warn' : 'ok',
       }),
       statTile({
         value: writingQueue ?? '–',

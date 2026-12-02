@@ -27,7 +27,7 @@ const VIEWS: Array<[SubmissionView, string]> = [
   ['all', 'Tất cả'],
 ];
 
-const FILTER_KEYS = ['courseId', 'courseWorkId', 'q'] as const;
+const FILTER_KEYS = ['courseId', 'courseWorkId', 'skill', 'q'] as const;
 
 function withQuery(base: Record<string, string>, patch: Record<string, string>): string {
   const q = new URLSearchParams();
@@ -448,6 +448,12 @@ export function submissionsPage(ctx: RouteContext): Node {
           filters.courseWorkId,
           'Tất cả bài',
         );
+        const skillSel = selectEl(
+          'skill',
+          ['Reading', 'Listening', 'Writing', 'Speaking'].map((v) => ({ value: v, label: v })),
+          filters.skill,
+          'Tất cả kỹ năng',
+        );
         const search = h('input', {
           type: 'search',
           name: 'q',
@@ -458,18 +464,24 @@ export function submissionsPage(ctx: RouteContext): Node {
           navigate(
             withQuery(
               { view },
-              { courseId: classSel.value, courseWorkId: cwSel.value, q: search.value.trim() },
+              {
+                courseId: classSel.value,
+                courseWorkId: cwSel.value,
+                skill: skillSel.value,
+                q: search.value.trim(),
+              },
             ),
           );
         classSel.addEventListener('change', apply);
         cwSel.addEventListener('change', apply);
+        skillSel.addEventListener('change', apply);
         search.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') apply();
         });
         return [
           pageHeader(
             'Bài nộp',
-            'Duyệt Speaking, xử lý bài cần kiểm tra tay, xem ai chưa nộp.',
+            'Duyệt Speaking và Writing, xử lý bài cần kiểm tra tay, xem ai chưa nộp.',
             sendAll,
           ),
           h(
@@ -492,6 +504,7 @@ export function submissionsPage(ctx: RouteContext): Node {
             { class: 'filters' },
             field({ label: 'Lớp', control: classSel }),
             field({ label: 'Bài tập', control: cwSel }),
+            field({ label: 'Kỹ năng', control: skillSel }),
             field({ label: 'Tìm học sinh', control: search }),
           ),
           bulkBar,

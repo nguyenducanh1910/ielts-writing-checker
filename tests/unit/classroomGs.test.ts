@@ -40,7 +40,7 @@ function load(globals: Sandbox = {}): Sandbox {
   // Top-level `const`/`let` are not properties of the sandbox: expose what the tests use.
   vm.runInContext(
     `${SOURCE}
-;this.AiEmptyErrorForTest = AiEmptyError; this.__ = { STATUS, CLASSROOM_VERSION, QUICK_SYNC_MINUTES, RUNTIME_WARN_MIN, S, C,
+;this.AiEmptyErrorForTest = AiEmptyError; this.__ = { STATUS, CLASSROOM_VERSION, QUICK_SYNC_MINUTES, RUNTIME_WARN_MIN, S, C, SH,
   setProvider: (p) => { AI_PROVIDER_ = p; }, provider: () => AI_PROVIDER_ };`,
     ctx,
   );
@@ -1132,6 +1132,45 @@ describe('class system code (classroom/Code.gs)', () => {
       ['sub', 2, ['old-review', 'new']],
       ['sub', 4, 'clear 1'],
     ]);
+  });
+
+  it('counts Writing and Speaking waiting for review separately on the overview', () => {
+    const gs = load({ SpreadsheetApp: { getActive: () => ({ getUrl: () => 'https://sheet' }) } });
+    const S = gs.__.S;
+    const mk = (skill: string, status: string, approved = false) => {
+      const r = new Array(40).fill('');
+      r[S['Submission ID']] = skill + status;
+      r[S['Kỹ năng']] = skill;
+      r[S['Trạng thái chấm']] = status;
+      r[S['Duyệt gửi']] = approved;
+      return r;
+    };
+    const subs = [
+      mk('Speaking', 'Đã chấm (AI) — chờ duyệt'),
+      mk('Speaking', 'Đã chấm (AI) — chờ duyệt'),
+      mk('Writing Task 1', 'Đã chấm (AI) — chờ duyệt'), // Introduction/Overview practice: Đạt / Gần đạt / Không đạt
+      mk('Writing Task 2', 'Đã chấm (AI) — chờ duyệt', true), // approved: not waiting any more
+      mk('Writing Task 2', 'Đã gửi lên web Writing — chờ chấm'),
+      mk('Reading', 'Đã chấm'),
+    ];
+    gs.getConfig_ = () => ({ teacherName: 'Thầy' });
+    gs.pCourses_ = () => [];
+    gs.readTable_ = (name: string) => ({ rows: name === gs.__.SH.SUB ? subs : [] });
+    gs.sheet_ = () => ({ getLastRow: () => 1 });
+    gs.lastHealth_ = () => null;
+    gs.runtimeTodayMs_ = () => 0;
+    gs.pNewCourses_ = () => [];
+    gs.runHealth_ = () => null;
+    gs.aiStatus_ = () => null;
+    gs.todoLists_ = () => ({ manual: [], formPending: [] });
+    const todo = gs.portalOverview_().todo;
+    expect(todo).toMatchObject({
+      review: 3,
+      reviewSpeaking: 2,
+      reviewWriting: 1,
+      approved: 1,
+      web: 1,
+    });
   });
 
   it('approves AI results still waiting for review after 24 hours', () => {

@@ -276,3 +276,11 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 - **Nhật ký:** "Chấm: N bài R/L" chỉ đếm bài thật sự chấm (bài cũ không có đáp án/Form không còn được đếm).
 - **Link ngoài Google Drive** (OneDrive, Canva…): ghi "Lỗi — cần kiểm tra tay", ô file phạt để trống cho thầy quyết (không tự tính Missed), và tự email nhắc HS nộp lại bằng file/Google Drive.
 - **File bài làm trống:** ghi "Bỏ qua: file bài làm trống" và tự email nhắc HS nộp lại (mỗi bài nhắc 1 lần, không nhắc khi đã quá hạn hơn 3 ngày).
+
+## 12. Cập nhật 03/12: ô "Writing chờ duyệt" trên trang Tổng quan
+
+- Bài Writing luyện từng phần (Introduction, Overview, Body…) được AI đánh giá Đạt / Gần đạt / Không đạt giờ được đếm ở ô
+  **Writing chờ duyệt**, không còn lẫn vào ô **Speaking chờ duyệt**. Bấm vào mỗi ô sẽ mở trang Bài nộp, mục Chờ duyệt,
+  đã lọc sẵn đúng kỹ năng.
+- Trang Bài nộp có thêm ô lọc **Kỹ năng** (Reading, Listening, Writing, Speaking).
+- Bài viết full Task 1 / Task 2 vẫn ở ô **Writing chờ chấm** như cũ.

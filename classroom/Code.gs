@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-01.3';
+const CLASSROOM_VERSION = '2026-12-03.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -6581,11 +6581,13 @@ function portalOverview_() {
   const cw = readTable_(SH.CW, CW_HEADERS).rows;
   const subs = readTable_(SH.SUB, SUB_HEADERS).rows;
   const now = Date.now();
-  const todo = { review: 0, approved: 0, error: 0, web: 0 };
+  // review = tổng; reviewWriting: bài Writing AI chấm (luyện từng phần: Đạt/Gần đạt/Không đạt) · reviewSpeaking: phần còn lại
+  const todo = { review: 0, reviewSpeaking: 0, reviewWriting: 0, approved: 0, error: 0, web: 0 };
   const students = {};
   subs.forEach(r => {
     const k = pGradeKind_(r[S['Trạng thái chấm']], r);
     if (todo[k] !== undefined) todo[k]++;
+    if (k === 'review') { if (/^Writing/.test(String(r[S['Kỹ năng']] || ''))) todo.reviewWriting++; else todo.reviewSpeaking++; }
     if (r[S['Email']]) (students[String(r[S['Course ID']])] = students[String(r[S['Course ID']])] || {})[String(r[S['Email']]).toLowerCase()] = true;
   });
   const assignments = cw.filter(w => w[C['Hạn nộp']] instanceof Date && w[C['Hạn nộp']].getTime() > now - 7 * 86400e3 && w[C['Hạn nộp']].getTime() < now + 14 * 86400e3)

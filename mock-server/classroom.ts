@@ -452,6 +452,12 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         },
         todo: {
           review: counts(state.subs).review,
+          reviewSpeaking: state.subs.filter(
+            (s) => s.gradeKind === 'review' && !/^Writing/.test(s.skill),
+          ).length,
+          reviewWriting: state.subs.filter(
+            (s) => s.gradeKind === 'review' && /^Writing/.test(s.skill),
+          ).length,
           approved: counts(state.subs).approved,
           error: counts(state.subs).error,
           web: counts(state.subs).web,
@@ -503,6 +509,7 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
       let rows = state.subs.slice();
       if (p.courseId) rows = rows.filter((s) => s.courseId === p.courseId);
       if (p.courseWorkId) rows = rows.filter((s) => s.courseWorkId === p.courseWorkId);
+      if (p.skill) rows = rows.filter((s) => s.skill.startsWith(String(p.skill)));
       if (p.q)
         rows = rows.filter((s) =>
           `${s.student} ${s.email} ${s.title}`.toLowerCase().includes(String(p.q).toLowerCase()),
