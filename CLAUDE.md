@@ -1,0 +1,75 @@
+# Sổ tay phát triển (đọc trước khi sửa)
+
+Người dùng là **Thầy Đức Anh** (`nguyenducanh1910202@gmail.com`), giáo viên IELTS, chủ hệ thống. Claude là
+co-developer. Các phiên trước xưng "em", gọi "cô/thầy", trả lời bằng tiếng Việt, giải thích bằng lời thường,
+không dùng thuật ngữ kỹ thuật khi không cần.
+
+Tài liệu chi tiết: `README.md` (cài đặt, cấu trúc), `DECISIONS.md` (lý do của từng lựa chọn),
+`classroom/HUONG_DAN.md` (hướng dẫn cho giáo viên, nhật ký cập nhật), `docs/TRIEN_KHAI_TU_DONG.md` (triển khai
+tự động), `SPEC.md` (đặc tả gốc).
+
+## Hai hệ thống, một trang web
+
+| Phần                                                         | Mã                  | Dữ liệu                                                                                                                          |
+| ------------------------------------------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Trang web (GitHub Pages)                                     | `src/`, `shared/`   | `nguyenducanh1910.github.io/ielts-writing-checker` (admin: `#/admin`, Lớp học: `#/lop`)                                          |
+| Web Writing (Apps Script, TypeScript, đóng gói bằng esbuild) | `apps-script/`      | Sheet "IELTS Writing Checker Data" (`11pvehTCuSS2IoEIvolifJxglknrjopeN8G8htp2O30Q`), project Apps Script "IELTS Writing Checker" |
+| Lớp học (Apps Script gắn với Sheet, một file)                | `classroom/Code.gs` | Sheet "IELTS Classroom Checker" (`1qMS9IhF95hS8KeV2BXEnA2vVpai46RH-E7pnF-Kbw8k`)                                                 |
+
+Web Writing: học sinh nộp bài, Gemini chấm nháp, thầy duyệt; bài không duyệt tự gửi sau `auto_send_hours` (12h).
+Lớp học: đồng bộ Google Classroom, chấm Reading/Listening theo Google Form, đẩy Writing sang web Writing, Gemini
+chấm Speaking, nhắc nộp, file phạt, báo cáo sáng, email ôn tập Chủ nhật, sao lưu hằng tuần.
+
+## Quy tắc triển khai
+
+- **Đẩy lên `main` là chạy thật.** `deploy.yml` (lint, test, build, GitHub Pages) chạy với mọi push;
+  `deploy-gas.yml` chạy khi `apps-script/**` hoặc `classroom/**` đổi và đẩy lên Apps Script bằng clasp
+  (secret `CLASPRC_JSON`).
+- **Không đẩy trong khung 17h–23h (giờ Việt Nam)**, giờ học sinh nộp bài nhiều nhất, trừ khi thầy bảo đẩy ngay.
+- **Trước khi đẩy:** `npm run lint`, `npm test`, `npm run build`; sửa giao diện thì chạy thêm `npm run e2e`.
+- **Sửa `classroom/Code.gs`:** tăng `CLASSROOM_VERSION` ở đầu file **và** trong `src/versions.ts` cho giống nhau
+  (có test kiểm tra). Dạng `YYYY-MM-DD.N`; commit ghi cùng mã phiên bản.
+- **Sau khi đẩy:** xem GitHub Actions xanh, chờ lượt chạy kế tiếp rồi kiểm tra sheet _Nhật ký_ (hoặc lịch sử chạy
+  Apps Script) thấy lượt đó hoàn thành, rồi mới báo thầy.
+- **Sửa phần xử lý file** (ghi âm, video, ảnh): thử với file kích thước thật (vài chục MB), không chỉ file nhỏ.
+- Hỏi thầy trước khi làm thay đổi lớn; nêu lựa chọn và đề xuất của mình.
+
+## Lịch chạy của Lớp học (`classroom/Code.gs`)
+
+- Chấm bài: `GRADE_SLOTS = ['12:30', '16:40', '18:15', '22:15']` + lượt 2h sáng (chọn theo giờ học 13h30–16h30,
+  14h–16h, 18h–20h, 20h–22h và hạn nộp 18h).
+- Cập nhật nhanh mỗi 15 phút (6h–24h) và lượt mỗi giờ: lấy bài nộp, gửi Writing lên web, gửi nhận xét đã duyệt.
+- 7h: báo cáo cho thầy; 19h: nhắc học sinh chưa nộp; Chủ nhật 7h: email ôn tập; sao lưu mỗi tuần (giữ 8 bản).
+- Lượt kiểm tra "hệ thống dừng chạy" mỗi giờ: quá 2 giờ không có lượt chạy tự động nào xong thì gửi email cảnh báo.
+- Giới hạn của Google: khoảng 90 phút chạy tự động mỗi ngày, khoảng 100 email mỗi ngày. Giờ cao điểm trong mã:
+  `PEAK_FROM_HOUR = 17, PEAK_TO_HOUR = 23`.
+
+Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Settings_ / trang Chấm tự động (web Writing).
+
+## Theo dõi và tìm lỗi
+
+- Sheet _Nhật ký_ (Lớp học): mỗi lượt chạy ghi một dòng; "Lượt chạy bị dừng" nghĩa là lượt trước chết giữa chừng.
+- Trang Tổng quan (`#/lop`): việc cần làm, khung Hệ thống, Tình trạng AI, hoạt động gần đây.
+- Chân trang (khi giáo viên đăng nhập) ghi phiên bản; khung đỏ nếu web app chạy bản cũ.
+
+## Sự cố đã gặp (để không lặp lại)
+
+- **17/11–30/11:** hàng chờ Gemini kẹt vì một trigger hẹn giờ hỏng nằm lại; khoảng 40 bài không được chấm. Đã sửa
+  (30/11, cùng `2026-11-30.1`): trigger quá 10 phút thì thay, lượt mỗi giờ làm lớp dự phòng, cảnh báo khi chờ quá 3 giờ.
+- **30/11 20h – 01/12:** mọi lượt chấm của Lớp học chết vì hết bộ nhớ khi đọc file ghi âm/video lớn. Đã sửa
+  (`2026-12-01.1`): file trên 7 MB gửi thẳng cho Gemini, file làm dừng 2 lần thì bỏ qua và ghi "cần chấm tay".
+- Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
+  (`2026-12-01.3`).
+
+## Đã làm gần đây
+
+`2026-11-28.4` đề luyện Introduction/Overview · Giao full test Task 1 + Task 2 (2 bài liên kết, email gộp, band
+tổng) · Tải form nhận xét Word/PDF ở màn xem trước · Tự gửi Writing sau 12h (trước là 24h) · Gemini chấm bài cũ
+trước · `2026-12-01.3` theo dõi lượt chạy + chấm theo khung giờ.
+
+## Việc còn mở
+
+- Đồng hồ 60 phút chung cho bài full test (hiện mỗi task một đồng hồ).
+- Đề xuất 02/12, chờ thầy chọn: báo học sinh ngay khi bài thiếu phần (đã có sẵn nhắc khi file trống, cần mở rộng
+  cho trường hợp thiếu Task 2 hoặc làm Form mà chưa bấm Nộp); tóm tắt lỗi chung của lớp trước giờ học; giảm thời
+  gian chạy mỗi ngày; tự thử lại khi Google Classroom lỗi tạm thời.
