@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.2';
+const CLASSROOM_VERSION = '2026-12-03.3';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -614,8 +614,41 @@ function syncNow_() {
   }
 }
 
+/**
+ * Mỗi lượt chạy bị Google dừng ở 6 phút (không kịp ghi nhật ký). Lượt mỗi giờ đã chạy quá các mốc này thì để
+ * việc phụ còn lại (kết quả R/L, file phạt) sang lượt sau, ghi vào DEFERRED_STEPS (03/12: lượt 2h sáng bị dừng
+ * ở bước file phạt sau khi chấm + đồng bộ đầy đủ đã dùng gần hết 6 phút).
+ */
+const RUN_BUDGET_RL_MS = 180000, RUN_BUDGET_PENALTY_MS = 280000;
+function deferStep_(step) {
+  const p = PropertiesService.getScriptProperties();
+  const cur = String(p.getProperty('DEFERRED_STEPS') || '').split(',').filter(String);
+  if (cur.indexOf(step) < 0) cur.push(step);
+  p.setProperty('DEFERRED_STEPS', cur.join(','));
+}
+function deferredSteps_() {
+  return String(PropertiesService.getScriptProperties().getProperty('DEFERRED_STEPS') || '').split(',').filter(String);
+}
+/** Lượt đêm (1h, 3h–5h) chạy bù việc lượt trước phải bỏ dở vì hết thời gian. */
+function runDeferredSteps_() {
+  const steps = deferredSteps_();
+  if (!steps.length) return '';
+  PropertiesService.getScriptProperties().deleteProperty('DEFERRED_STEPS');
+  const formCache = {};
+  const tm = stepTimer_();
+  const out = [];
+  if (steps.indexOf('rl') >= 0) out.push(tm('kết quả R/L', () => safeStep_('Kết quả R/L', () => rlAfterDeadline_({ formCache }))));
+  if (steps.indexOf('penalty') >= 0 && getConfig_().penaltyOn) {
+    const pen = penaltyChange_(true);
+    out.push(tm('file phạt', () => safeStep_('File phạt', () => fillPenaltySheets_(false, formCache).summary)));
+    PropertiesService.getScriptProperties().setProperty('PENALTY_SIG', pen.sig);
+  }
+  return ['Chạy bù việc lượt trước để lại'].concat(out.filter(String), [tm.report()]).join(' | ');
+}
+
 function hourlyJob() { return trackRun_(hourlyJob_, 'hourlyJob'); }
 function hourlyJob_() {
+  const t0 = Date.now();
   safeStep_('Cập nhật nhanh', ensureQuickSyncTrigger_);
   safeStep_('Kiểm tra hệ thống', ensureWatchdogTrigger_);
   safeStep_('Lịch chấm', ensureGradeSlotTrigger_);
@@ -625,6 +658,7 @@ function hourlyJob_() {
     withLock_(() => {
       const bk = safeStep_('Sao lưu', () => backupJob_(false));
       if (bk) log_('Sao lưu', bk);
+      if (deferredSteps_().length) { TABLE_MEMO_ = {}; log_('Chạy tự động', runDeferredSteps_()); }
     });
     return;
   }
@@ -652,16 +686,27 @@ function hourlyJob_() {
     const wt = safeStep_('Gắn lớp cho web Writing', tagWritingEssays_);
     const aa = getConfig_().autoSend ? safeStep_('Tự duyệt', autoApproveOverdue_) : '';
     const c = getConfig_().autoSend ? tm('gửi nhận xét', () => sendApprovedFeedback_()) : '';
-    const d = save ? '' : tm('kết quả R/L', () => rlAfterDeadline_({ formCache }));
+    // Việc lượt trước phải để lại vì hết thời gian: làm lượt này (file phạt thì điền lại toàn bộ)
+    const owed = deferredSteps_();
+    if (owed.length) PropertiesService.getScriptProperties().deleteProperty('DEFERRED_STEPS');
+    const late = [];
+    let d = '';
+    if (!save || owed.indexOf('rl') >= 0) {
+      if (Date.now() - t0 < RUN_BUDGET_RL_MS) d = tm('kết quả R/L', () => rlAfterDeadline_({ formCache }));
+      else { deferStep_('rl'); late.push('kết quả R/L'); }
+    }
     let p = '';
-    if (!save && getConfig_().penaltyOn) {
+    if ((!save || owed.indexOf('penalty') >= 0) && getConfig_().penaltyOn) {
       // File phạt: chỉ mở khi bài nộp / điểm / hạn nộp có thay đổi từ lần điền trước (lúc 2h sáng luôn điền lại)
-      const pen = penaltyChange_(hour === 2);
+      const pen = penaltyChange_(hour === 2 || owed.indexOf('penalty') >= 0);
       if (pen.changed) {
-        p = tm('file phạt', () => fillPenaltySheets_(false, formCache).summary);
-        PropertiesService.getScriptProperties().setProperty('PENALTY_SIG', pen.sig);
+        if (Date.now() - t0 < RUN_BUDGET_PENALTY_MS) {
+          p = tm('file phạt', () => fillPenaltySheets_(false, formCache).summary);
+          PropertiesService.getScriptProperties().setProperty('PENALTY_SIG', pen.sig);
+        } else { deferStep_('penalty'); late.push('file phạt'); }
       }
     }
+    if (late.length) d = [d, 'Gần hết 6 phút: để ' + late.join(', ') + ' sang lượt sau'].filter(String).join(' | ');
     log_('Chạy tự động', [n, a, h, ar, rc, b, w, wt, aa, c, d, p,
       save ? 'Tiết kiệm thời gian chạy: kết quả R/L, file phạt, sao lưu để lượt 2h sáng' : '', tm.report()].filter(String).join(' | '));
   });

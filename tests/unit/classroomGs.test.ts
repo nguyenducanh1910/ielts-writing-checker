@@ -1219,6 +1219,80 @@ describe('class system code (classroom/Code.gs)', () => {
     });
   });
 
+  it('leaves the penalty file to the next run when the 2 a.m. run is close to 6 minutes, then catches up', () => {
+    const props = memoryProps();
+    let hour = 2;
+    const gs = load({
+      PropertiesService: props.service,
+      Utilities: { formatDate: () => String(hour) },
+    });
+    // A clock the stubs move forward: grading at 2 a.m. takes 5 minutes, like on 03/12
+    vm.runInContext('globalThis.__now = 1e12; Date.now = () => globalThis.__now;', gs);
+    const spend = (ms: number) => vm.runInContext(`globalThis.__now += ${ms}`, gs);
+    const done: string[] = [];
+    const logs: Array<[string, string]> = [];
+    Object.assign(gs, {
+      ensureQuickSyncTrigger_: () => '',
+      ensureWatchdogTrigger_: () => '',
+      ensureGradeSlotTrigger_: () => '',
+      withLock_: (fn: () => unknown) => fn(),
+      setRunStep_: () => undefined,
+      runtimeTodayMs_: () => 0,
+      deepSyncDue_: () => true,
+      detectNewCourses_: () => '',
+      syncAll_: () => {
+        spend(60000);
+        return 'Đồng bộ';
+      },
+      syncNewStudents_: () => '',
+      backfillSpeakingSamples_: () => '',
+      backupJob_: () => '',
+      archiveOldSubmissions_: () => '',
+      recheckWritingSkips_: () => '',
+      gradeSlotMissed_: () => false,
+      gradeAll_: () => {
+        spend(240000);
+        return 'Chấm';
+      },
+      syncWritingScores_: () => '',
+      tagWritingEssays_: () => '',
+      getConfig_: () => ({ autoSend: false, penaltyOn: true }),
+      rlAfterDeadline_: () => {
+        done.push('rl');
+        return 'R/L';
+      },
+      penaltyChange_: (force: boolean) => ({ sig: 'sig', changed: force }),
+      fillPenaltySheets_: () => {
+        done.push('penalty');
+        return { summary: 'File phạt: điền 3 ô' };
+      },
+      log_: (event: string, detail: string) => logs.push([event, detail]),
+    });
+    gs.hourlyJob_();
+    // 5 minutes used: both side jobs wait for the next run instead of being cut off by Google
+    expect(done).toEqual([]);
+    expect(logs.at(-1)![1]).toContain('Gần hết 6 phút: để kết quả R/L, file phạt sang lượt sau');
+    expect(props.data.DEFERRED_STEPS).toBe('rl,penalty');
+    // The 3 a.m. run (otherwise only the weekly backup) does them
+    hour = 3;
+    gs.hourlyJob_();
+    expect(done).toEqual(['rl', 'penalty']);
+    expect(logs.at(-1)![1]).toContain('Chạy bù việc lượt trước để lại');
+    expect(props.data.DEFERRED_STEPS).toBeUndefined();
+    expect(props.data.PENALTY_SIG).toBe('sig');
+    // A quiet night run with nothing owed logs nothing
+    const n = logs.length;
+    gs.hourlyJob_();
+    expect(logs.length).toBe(n);
+    // A normal 2 a.m. run with time to spare does everything itself
+    hour = 2;
+    done.length = 0;
+    gs.gradeAll_ = () => 'Chấm';
+    gs.hourlyJob_();
+    expect(done).toEqual(['rl', 'penalty']);
+    expect(props.data.DEFERRED_STEPS).toBeUndefined();
+  });
+
   it('approves AI results still waiting for review after 24 hours', () => {
     const props = memoryProps({ AUTO_APPROVE_SINCE: String(Date.now() - 100 * 3600e3) });
     const gs = load({ PropertiesService: props.service });

@@ -289,3 +289,10 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 
 - File Writing có thể ghi dòng chỗ viết bài là `TASK 2 – Answer` hoặc `WRITING TASK 2 – Answer` (cả dòng "(continued)").
 - Dòng `Number of words:` / `Word count:` ở cuối file không bị tính là bài làm: HS để trống vẫn được báo là chưa viết.
+
+## 14. Cập nhật 03/12: lượt 2h sáng không còn bị dừng giữa chừng
+
+- Lượt chạy mỗi giờ đã dùng quá 3 phút thì để việc gửi kết quả R/L sang lượt sau, quá khoảng 4 phút 40 giây thì để
+  việc điền file phạt sang lượt sau, thay vì để Google dừng ở mốc 6 phút. Nhật ký ghi "Gần hết 6 phút: để … sang
+  lượt sau".
+- Lượt kế tiếp (kể cả lượt đêm 3h–5h) làm bù và ghi "Chạy bù việc lượt trước để lại".

@@ -68,6 +68,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   (30/11, cùng `2026-11-30.1`): trigger quá 10 phút thì thay, lượt mỗi giờ làm lớp dự phòng, cảnh báo khi chờ quá 3 giờ.
 - **30/11 20h – 01/12:** mọi lượt chấm của Lớp học chết vì hết bộ nhớ khi đọc file ghi âm/video lớn. Đã sửa
   (`2026-12-01.1`): file trên 7 MB gửi thẳng cho Gemini, file làm dừng 2 lần thì bỏ qua và ghi "cần chấm tay".
+- **03/12 2h sáng:** lượt 2h (chấm + đồng bộ đầy đủ + file phạt) bị Google dừng ở 6 phút, tại bước file phạt; đêm
+  trước đã mất 351s. Sửa (`2026-12-03.3`): quá `RUN_BUDGET_RL_MS` / `RUN_BUDGET_PENALTY_MS` thì để việc phụ sang
+  lượt sau (`DEFERRED_STEPS`), lượt đêm 3h–5h làm bù.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 
