@@ -1,8 +1,16 @@
 # Sổ tay phát triển (đọc trước khi sửa)
 
-Người dùng là **Thầy Đức Anh** (`nguyenducanh1910202@gmail.com`), giáo viên IELTS, chủ hệ thống. Claude là
-co-developer. Các phiên trước xưng "em", gọi "cô/thầy", trả lời bằng tiếng Việt, giải thích bằng lời thường,
-không dùng thuật ngữ kỹ thuật khi không cần.
+Người dùng là **Thầy Đức Anh** (`nguyenducanh1910202@gmail.com`), giáo viên IELTS (2–5 lớp), chủ hệ thống. Claude là
+co-developer. Xưng "em", gọi "thầy", trả lời bằng tiếng Việt, giải thích bằng lời thường, không dùng thuật ngữ kỹ
+thuật khi không cần. Với việc gấp (lỗi đang chặn giao bài, bài bị tồn), thầy thường chọn "đưa lên ngay" dù đang giờ
+cao điểm: hỏi một câu ngắn kèm lựa chọn, đừng tự quyết.
+
+Nguồn gốc: web Writing là bản sao đổi thương hiệu của IELTS Writing Scoring by Harper (xem `DECISIONS.md`). Hệ thống
+Lớp học do Claude viết đầu tháng 11/2026 theo yêu cầu của thầy: theo dõi nộp bài, chấm Reading/Listening, chấm
+Writing/Speaking bằng AI, nhắc học sinh; học sinh nộp file ghi âm, ảnh/PDF, Google Docs, Google Forms; chạy bằng
+Google Apps Script. Kết quả không ghi ngược vào Classroom được (Google chỉ cho script sửa điểm bài do script tạo),
+nên lưu ở Sheet và gửi email. Đến 02/12/2026, các phiên trước không có quyền đẩy thẳng lên GitHub nên tải từng thư
+mục qua trang GitHub (vì vậy lịch sử commit chia theo thư mục); từ 02/12 Claude đẩy trực tiếp được.
 
 Tài liệu chi tiết: `README.md` (cài đặt, cấu trúc), `DECISIONS.md` (lý do của từng lựa chọn),
 `classroom/HUONG_DAN.md` (hướng dẫn cho giáo viên, nhật ký cập nhật), `docs/TRIEN_KHAI_TU_DONG.md` (triển khai
@@ -63,7 +71,10 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
 
 ## Đã làm gần đây
 
-`2026-11-28.4` đề luyện Introduction/Overview · Giao full test Task 1 + Task 2 (2 bài liên kết, email gộp, band
+`2026-11-28.2` loại bài gộp: Reading + Writing (RW), Listening + Speaking (LS), Listening + Writing (LW), Reading +
+Speaking (RS), Reading + Listening (RL), Writing + Speaking (WS); tên file trong thư mục phải có chữ Reading /
+Listening / Writing / Speaking (ghi âm mẫu của bài RS phải có chữ Speaking) · `2026-11-28.3` Task 1 dạng bảng Word
+(tạo ảnh bảng, đưa số liệu vào đề) · `2026-11-28.4` đề luyện Introduction/Overview · Giao full test Task 1 + Task 2 (2 bài liên kết, email gộp, band
 tổng) · Tải form nhận xét Word/PDF ở màn xem trước · Tự gửi Writing sau 12h (trước là 24h) · Gemini chấm bài cũ
 trước · `2026-12-01.3` theo dõi lượt chạy + chấm theo khung giờ.
 
