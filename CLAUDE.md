@@ -86,7 +86,9 @@ tách khỏi "Speaking chờ duyệt", lọc theo kỹ năng ở trang Bài nộ
 Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "Chấm ngay" ở trang Bài nộp (`sync.now` với
 `courseWorkId` chỉ chấm 1 bài tập) · `2026-12-03.5` Writing: trạng thái AI (`portal.essays.status` trả `ai`),
 `retryFailedAiJobs` (20 phút, tối đa 3 lần; `portal.ai.retry` từ nút Chấm ngay), AI dự phòng `BACKUP_AIS` trong
-`shared/aiScoring.ts` (Mistral → Groq → Cohere → GitHub Models → OpenRouter → Cerebras, API chuẩn OpenAI, khoá ở Script Properties nhập từ Cài đặt).
+`shared/aiScoring.ts` (Mistral → Groq → Cohere → GitHub Models → OpenRouter → Cerebras, API chuẩn OpenAI, khoá ở Script Properties nhập từ Cài đặt) ·
+`2026-12-03.6` Lớp học: `callBackupAi_` = Groq → Cohere → GitHub Models → OpenRouter → Mistral (`OPENAI_COMPAT_AIS_`;
+khoá nhập ở menu "4. Khoá AI dự phòng"). Mistral gói Free không còn API miễn phí (cần pay-as-you-go).
 
 ## Việc còn mở
 

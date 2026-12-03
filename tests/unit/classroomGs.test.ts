@@ -1336,6 +1336,63 @@ describe('class system code (classroom/Code.gs)', () => {
       expect(gs.pGradeKind_(st({ status: 'pending', ai }), null)).toBe('web');
   });
 
+  it('backup AIs after Groq: Cohere, GitHub Models (reads images), OpenRouter, then Mistral', () => {
+    const props = memoryProps({ COHERE_API_KEY: 'co_key', GITHUB_MODELS_TOKEN: 'github_pat_x' });
+    const asked: string[] = [];
+    let cohereCode = 402;
+    const gs = load({
+      PropertiesService: props.service,
+      UrlFetchApp: {
+        fetch: (url: string, opts: { payload: string; headers: Record<string, string> }) => {
+          asked.push(new URL(url).host);
+          const body = JSON.parse(opts.payload);
+          const ok = (json: unknown) => ({
+            getResponseCode: () => 200,
+            getContentText: () =>
+              JSON.stringify({ choices: [{ message: { content: JSON.stringify(json) } }] }),
+          });
+          if (url.includes('cohere'))
+            return cohereCode === 200
+              ? ok({ by: 'cohere' })
+              : {
+                  getResponseCode: () => cohereCode,
+                  getContentText: () => '{"message":"no plan"}',
+                };
+          expect(opts.headers.Authorization).toBe('Bearer github_pat_x');
+          return ok({
+            by: 'github',
+            parts: Array.isArray(body.messages[0].content) ? 'image' : 'text',
+          });
+        },
+      },
+    });
+    gs.AI_PROVIDER_ = 'gemini';
+    // Cohere refuses (402): GitHub Models scores, with the handwritten page as an image
+    const img = { inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } };
+    expect(gs.callBackupAi_([{ text: 'Grade.' }, img])).toEqual({ by: 'github', parts: 'image' });
+    expect(asked).toEqual(['models.github.ai']); // Cohere does not read images: not asked
+    expect(gs.aiProviderName_(vm.runInContext('AI_PROVIDER_', gs))).toBe('GitHub Models');
+    asked.length = 0;
+    expect(gs.callBackupAi_([{ text: 'Grade.' }])).toEqual({ by: 'github', parts: 'text' });
+    expect(asked).toEqual(['api.cohere.ai', 'models.github.ai']);
+    // Cohere refused once in this run: not asked again
+    asked.length = 0;
+    gs.callBackupAi_([{ text: 'Grade.' }]);
+    expect(asked).toEqual(['models.github.ai']);
+    // A recording without a Groq key (no transcript): they cannot grade it
+    asked.length = 0;
+    expect(
+      gs.callBackupAi_([
+        { text: 'Grade.' },
+        { inline_data: { mime_type: 'audio/mpeg', data: 'AA' } },
+      ]),
+    ).toBeUndefined();
+    expect(asked).toEqual([]);
+    expect(gs.aiProviderName_('gemini')).toBe('');
+    expect(gs.aiProviderName_('groq')).toBe('Groq');
+    cohereCode = 200;
+  });
+
   it('approves AI results still waiting for review after 24 hours', () => {
     const props = memoryProps({ AUTO_APPROVE_SINCE: String(Date.now() - 100 * 3600e3) });
     const gs = load({ PropertiesService: props.service });

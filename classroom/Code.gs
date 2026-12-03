@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.5';
+const CLASSROOM_VERSION = '2026-12-03.6';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -179,6 +179,7 @@ function onOpen() {
     .addItem('1. Cài đặt lần đầu', 'setup')
     .addItem('2. Nhập Gemini API key', 'setApiKey')
     .addItem('3. Kết nối web chấm Writing', 'connectWritingSite')
+    .addItem('4. Khoá AI dự phòng (Cohere, GitHub Models…)', 'setBackupAiKeys')
     .addSeparator()
     .addItem('Giao bài: kiểm tra trước (không đăng)', 'menuCheckAssign')
     .addItem('Giao bài: tạo Form & đăng lên Classroom', 'menuAssign')
@@ -1944,7 +1945,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     band: overall,
     summary: 'Band ' + overall + ' (' + critStr + '). ' + (res.summary || ''),
     docUrl,
-    status: provider === 'mistral' ? 'Đã chấm (AI · Mistral) — chờ duyệt' : provider === 'groq' ? 'Đã chấm (AI · Groq) — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt',
+    status: aiProviderName_(provider) ? 'Đã chấm (AI · ' + aiProviderName_(provider) + ') — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt',
     stamp: true,
   };
 }
@@ -2187,13 +2188,140 @@ function callGroq_(parts) {
   }
 }
 
-/** Khi Gemini không chấm được: thử Groq rồi Mistral. */
+// ---- AI dự phòng 3–5 (03/12): Cohere, GitHub Models, OpenRouter — API chuẩn OpenAI, không cần thẻ ngân hàng ----
+// Không nghe được ghi âm: dùng bản chép lời Whisper của Groq (cần khoá Groq). GitHub Models (gpt-4.1) đọc được ảnh.
+const OPENAI_COMPAT_AIS_ = [
+  { id: 'cohere', name: 'Cohere', prop: 'COHERE_API_KEY', model: 'command-a-03-2025', vision: false,
+    url: 'https://api.cohere.ai/compatibility/v1/chat/completions', keyUrl: 'https://dashboard.cohere.com/api-keys' },
+  { id: 'github', name: 'GitHub Models', prop: 'GITHUB_MODELS_TOKEN', model: 'openai/gpt-4.1', vision: true,
+    url: 'https://models.github.ai/inference/chat/completions', keyUrl: 'https://github.com/settings/personal-access-tokens/new' },
+  { id: 'openrouter', name: 'OpenRouter', prop: 'OPENROUTER_API_KEY', model: 'openrouter/free', vision: false,
+    url: 'https://openrouter.ai/api/v1/chat/completions', keyUrl: 'https://openrouter.ai/keys' },
+];
+const COMPAT_DOWN_ = {};
+const TRANSCRIPT_MEMO_ = new Map(); // phần ghi âm -> bản chép lời Whisper (trong 1 lượt chạy)
+
+/** Bản chép lời (Whisper của Groq) cho 1 phần ghi âm; undefined nếu không có khoá Groq hoặc lỗi. */
+function transcriptFor_(part) {
+  if (TRANSCRIPT_MEMO_.has(part)) return TRANSCRIPT_MEMO_.get(part);
+  const key = PropertiesService.getScriptProperties().getProperty('GROQ_API_KEY');
+  if (!key) return undefined;
+  let t;
+  try { t = groqTranscribe_(key, part); } catch (e) { t = undefined; }
+  TRANSCRIPT_MEMO_.set(part, t);
+  return t;
+}
+
+/** undefined: AI này không dùng được (chưa có khoá, không đọc được file, lỗi…). */
+function callOpenAiCompat_(ai, parts) {
+  const key = PropertiesService.getScriptProperties().getProperty(ai.prop);
+  if (!key || COMPAT_DOWN_[ai.id]) return undefined;
+  const content = [];
+  let audio = false;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.text !== undefined) { content.push({ type: 'text', text: String(p.text) }); continue; }
+    const mime = p.inline_data ? String(p.inline_data.mime_type).toLowerCase() : '';
+    if (/^audio\//.test(mime)) {
+      const t = transcriptFor_(p);
+      if (t === undefined) return undefined;
+      content.push({ type: 'text', text: '[TRANSCRIPT of the student\'s recording, made automatically by Whisper]\n' + (t || '(empty — no speech detected)') });
+      audio = true;
+      continue;
+    }
+    if (/^image\//.test(mime) && ai.vision) {
+      content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + p.inline_data.data } });
+      continue;
+    }
+    return undefined; // PDF, video, ảnh với AI không đọc ảnh
+  }
+  if (audio) content.unshift({ type: 'text', text: 'NOTE: You cannot hear the recording; you only have an automatic transcript. Copy it into "transcript". Judge Pronunciation cautiously from the transcript and say in the Pronunciation comment that it was judged from the transcript.' });
+  const textOnly = content.every(c => c.type === 'text');
+  try {
+    const resp = UrlFetchApp.fetch(ai.url, {
+      method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + key },
+      payload: JSON.stringify({
+        model: ai.model, temperature: 0.2, response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content: textOnly ? content.map(c => c.text).join('\n\n') : content }],
+      }),
+      muteHttpExceptions: true,
+    });
+    const code = resp.getResponseCode();
+    const body = resp.getContentText();
+    if (code !== 200) {
+      console.log(ai.name + ' ' + code + ' (' + ai.model + '): ' + body.slice(0, 300));
+      if (code === 401 || code === 402 || code === 403 || code === 429 || code >= 500) COMPAT_DOWN_[ai.id] = true;
+      return undefined;
+    }
+    const data = JSON.parse(body);
+    const msg = data.choices && data.choices[0] && data.choices[0].message;
+    const text = msg ? (typeof msg.content === 'string' ? msg.content : (msg.content || []).map(c => c.text || '').join('')) : '';
+    const parsed = tryParseJson_(text);
+    if (parsed !== undefined) AI_PROVIDER_ = ai.id;
+    else console.log(ai.name + ' trả lời sai định dạng JSON');
+    return parsed;
+  } catch (e) {
+    console.log(ai.name + ' lỗi: ' + e.message);
+    return undefined;
+  }
+}
+
+/** Tên AI để ghi trong "Trạng thái chấm" (Đã chấm (AI · Groq) — chờ duyệt). */
+function aiProviderName_(id) {
+  if (id === 'groq') return 'Groq';
+  if (id === 'mistral') return 'Mistral';
+  const a = OPENAI_COMPAT_AIS_.filter(x => x.id === id)[0];
+  return a ? a.name : '';
+}
+
+/** Khi Gemini không chấm được: thử Groq, Cohere, GitHub Models, OpenRouter rồi Mistral. */
 function callBackupAi_(parts) {
-  // File lớn đã tải lên Gemini (file_data): Groq/Mistral không đọc được, không chấm thay
+  // File lớn đã tải lên Gemini (file_data): AI dự phòng không đọc được, không chấm thay
   if (parts.some(p => p && p.file_data)) return undefined;
   const g = callGroq_(parts);
   if (g !== undefined) return g;
+  for (let i = 0; i < OPENAI_COMPAT_AIS_.length; i++) {
+    const r = callOpenAiCompat_(OPENAI_COMPAT_AIS_[i], parts);
+    if (r !== undefined) return r;
+  }
   return callMistral_(parts);
+}
+
+/** Menu: lưu khoá các AI dự phòng (Cohere, GitHub Models, OpenRouter, Groq) rồi thử kết nối. */
+function setBackupAiKeys() {
+  const ui = SpreadsheetApp.getUi();
+  const props = PropertiesService.getScriptProperties();
+  const list = OPENAI_COMPAT_AIS_.concat([{ name: 'Groq', prop: 'GROQ_API_KEY', keyUrl: 'https://console.groq.com/keys' }]);
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    const has = Boolean(props.getProperty(a.prop));
+    const r = ui.prompt('Khoá ' + a.name + (has ? ' (đã có — để trống nếu không đổi)' : ''),
+      'Lấy khoá miễn phí tại ' + a.keyUrl + (a.id === 'github' ? ' (Permissions → Models: Read-only)' : '') +
+      '\nDán khoá vào đây (để trống để bỏ qua):', ui.ButtonSet.OK_CANCEL);
+    if (r.getSelectedButton() !== ui.Button.OK) return;
+    const key = r.getResponseText().replace(/\s+/g, '');
+    if (key) props.setProperty(a.prop, key);
+  }
+  ui.alert(kiemTraAiDuPhong());
+}
+
+/** Menu / trình chỉnh sửa: thử từng AI dự phòng có khoá bằng 1 lượt gọi nhỏ. */
+function kiemTraAiDuPhong() {
+  const lines = [];
+  GROQ_DOWN_ = false;
+  if (PropertiesService.getScriptProperties().getProperty('GROQ_API_KEY'))
+    lines.push('Groq: ' + (callGroq_([{ text: 'Return JSON {"ok": true}.' }]) !== undefined ? 'dùng được ✓' : 'lỗi (khoá sai hoặc hết lượt)'));
+  OPENAI_COMPAT_AIS_.forEach(a => {
+    if (!PropertiesService.getScriptProperties().getProperty(a.prop)) { lines.push(a.name + ': chưa có khoá'); return; }
+    COMPAT_DOWN_[a.id] = false;
+    lines.push(a.name + ': ' + (callOpenAiCompat_(a, [{ text: 'Return JSON {"ok": true}.' }]) !== undefined ? 'dùng được ✓' : 'lỗi (khoá sai, hết lượt hoặc tài khoản chưa bật gói) — xem Nhật ký thực thi'));
+  });
+  MISTRAL_DOWN_ = false;
+  if (PropertiesService.getScriptProperties().getProperty('MISTRAL_API_KEY'))
+    lines.push('Mistral: ' + (callMistral_([{ text: 'Return JSON {"ok": true}.' }]) !== undefined ? 'dùng được ✓' : 'lỗi (tài khoản Free cần bật pay-as-you-go)'));
+  const msg = 'AI dự phòng (khi Gemini không chấm được):\n' + lines.join('\n');
+  console.log(msg);
+  return msg;
 }
 
 /** Chạy từ trình chỉnh sửa: thử khoá Groq bằng 1 lượt gọi nhỏ. */
@@ -3071,7 +3199,7 @@ function gradeWritingPart_(r, skill, part, task, content, cfg) {
     summary: 'Luyện ' + part.label + ': ' + verdict + '. ' + checks.map(c => c.result + ' – ' + c.criterion).join('; ').slice(0, 600) +
       (res.summary ? '\n' + res.summary : ''),
     docUrl,
-    status: AI_PROVIDER_ === 'gemini' ? 'Đã chấm (AI) — chờ duyệt' : 'Đã chấm (AI · ' + AI_PROVIDER_ + ') — chờ duyệt',
+    status: aiProviderName_(AI_PROVIDER_) ? 'Đã chấm (AI · ' + aiProviderName_(AI_PROVIDER_) + ') — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt',
     stamp: true,
   };
 }

@@ -313,3 +313,12 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
   GitHub Models, OpenRouter, Cerebras chấm thay (AI nào chưa có khoá thì bỏ qua). Bản nháp vẫn chờ thầy duyệt; cảnh báo trên trang chấm ghi
   AI nào đã chấm. Mistral và GitHub Models đọc được ảnh biểu đồ Task 1. GitHub Models dùng "personal access token" của GitHub có quyền Models. Bài do AI dự phòng chấm không tính vào thống kê "Gemini lệch
   bao nhiêu so với thầy".
+
+## 17. Cập nhật 03/12: AI dự phòng cho Lớp học (Speaking, bài viết tay)
+
+- Khi Gemini không chấm được, Lớp học lần lượt thử **Groq → Cohere → GitHub Models → OpenRouter → Mistral**. Trạng thái
+  ghi rõ AI đã chấm, ví dụ "Đã chấm (AI · GitHub Models) — chờ duyệt".
+- Nhập khoá: menu **IELTS Checker → 4. Khoá AI dự phòng** (lần lượt từng AI, để trống để bỏ qua); xong sẽ tự kiểm tra kết
+  nối và báo AI nào dùng được.
+- Cohere, GitHub Models, OpenRouter không nghe được ghi âm: chấm Speaking từ bản chép lời Whisper của Groq (cần khoá
+  Groq). GitHub Models đọc được ảnh bài viết tay.
