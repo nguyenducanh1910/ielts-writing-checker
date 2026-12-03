@@ -323,7 +323,8 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 - Cohere, GitHub Models, OpenRouter không nghe được ghi âm: chấm Speaking từ bản chép lời Whisper của Groq (cần khoá
   Groq). GitHub Models đọc được ảnh bài viết tay.
 
-## 18. Gỡ Mistral, sửa GitHub Models (2026-12-03.7)
+## 18. Gỡ Mistral, sửa GitHub Models (2026-12-03.7, .8)
 
 - Bỏ Mistral khỏi danh sách AI dự phòng ở cả web Writing và Lớp học (gói Free của Mistral không còn dùng được miễn phí).
 - GitHub Models: gửi thêm thông tin phiên bản mà GitHub yêu cầu; nếu GitHub trả lời lạ, Nhật ký thực thi ghi nguyên văn để dễ tìm lỗi.
+- (.8) Khi máy chủ AI chuyển hướng sang địa chỉ khác, hệ thống gửi lại bài đầy đủ đến địa chỉ mới.

@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.7';
+const CLASSROOM_VERSION = '2026-12-03.8';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2200,15 +2200,24 @@ function callOpenAiCompat_(ai, parts) {
   if (audio) content.unshift({ type: 'text', text: 'NOTE: You cannot hear the recording; you only have an automatic transcript. Copy it into "transcript". Judge Pronunciation cautiously from the transcript and say in the Pronunciation comment that it was judged from the transcript.' });
   const textOnly = content.every(c => c.type === 'text');
   try {
-    const resp = UrlFetchApp.fetch(ai.url, {
+    const req = {
       method: 'post', contentType: 'application/json',
       headers: Object.assign({ Authorization: 'Bearer ' + key }, ai.headers || {}),
       payload: JSON.stringify({
         model: ai.model, temperature: 0.2, response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: textOnly ? content.map(c => c.text).join('\n\n') : content }],
       }),
-      muteHttpExceptions: true,
-    });
+      muteHttpExceptions: true, followRedirects: false,
+    };
+    let resp = UrlFetchApp.fetch(ai.url, req);
+    // Chuyển hướng: Google tự đi tiếp bằng GET (mất bài), nên gửi lại POST đến địa chỉ mới
+    for (let hop = 0; hop < 3 && resp.getResponseCode() >= 300 && resp.getResponseCode() < 400; hop++) {
+      const h = resp.getHeaders ? resp.getHeaders() : {};
+      const loc = h.Location || h.location;
+      if (!loc) break;
+      console.log(ai.name + ' chuyển hướng ' + resp.getResponseCode() + ' → ' + loc);
+      resp = UrlFetchApp.fetch(/^https?:/.test(loc) ? loc : ai.url.replace(/^(https?:\/\/[^/]+).*$/, '$1') + loc, req);
+    }
     const code = resp.getResponseCode();
     const body = resp.getContentText();
     if (code !== 200) {

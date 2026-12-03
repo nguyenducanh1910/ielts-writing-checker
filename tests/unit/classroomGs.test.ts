@@ -1752,6 +1752,42 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.callBackupAi_(res.parts)).toBeUndefined();
   });
 
+  it('a backup AI that redirects is asked again by POST at the new address', () => {
+    const props = memoryProps({ GITHUB_MODELS_TOKEN: 'github_pat_x' });
+    const calls: { url: string; method: string; body: string }[] = [];
+    const gs = load({
+      PropertiesService: props.service,
+      UrlFetchApp: {
+        fetch: (
+          url: string,
+          opts: { method: string; payload: string; followRedirects: boolean },
+        ) => {
+          calls.push({ url, method: opts.method, body: opts.payload });
+          expect(opts.followRedirects).toBe(false);
+          if (url.endsWith('/inference/chat/completions'))
+            return {
+              getResponseCode: () => 307,
+              getHeaders: () => ({ Location: '/v2/chat/completions' }),
+              getContentText: () => '',
+            };
+          return {
+            getResponseCode: () => 200,
+            getHeaders: () => ({}),
+            getContentText: () =>
+              JSON.stringify({ choices: [{ message: { content: '{"ok": true}' } }] }),
+          };
+        },
+      },
+    });
+    expect(gs.callBackupAi_([{ text: 'Grade.' }])).toEqual({ ok: true });
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://models.github.ai/inference/chat/completions',
+      'https://models.github.ai/v2/chat/completions',
+    ]);
+    expect(calls[1].method).toBe('post');
+    expect(calls[1].body).toBe(calls[0].body);
+  });
+
   it('offers mixed homework types (Listening + Writing, Reading + Speaking …)', () => {
     const gs = load();
     gs.pCourses_ = () => [];

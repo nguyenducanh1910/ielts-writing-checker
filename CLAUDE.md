@@ -89,7 +89,8 @@ Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "C
 `shared/aiScoring.ts` (Groq → Cohere → GitHub Models → OpenRouter → Cerebras, API chuẩn OpenAI, khoá ở Script Properties nhập từ Cài đặt) ·
 `2026-12-03.6` Lớp học: `callBackupAi_` = Groq → Cohere → GitHub Models → OpenRouter (`OPENAI_COMPAT_AIS_`;
 khoá nhập ở menu "4. Khoá AI dự phòng") · `2026-12-03.7` gỡ Mistral ở cả hai hệ thống (gói Free không còn API miễn phí);
-GitHub Models gửi kèm `X-GitHub-Api-Version` (trước đó GitHub trả "OK" thay vì JSON).
+GitHub Models gửi kèm `X-GitHub-Api-Version` · `2026-12-03.8` AI dự phòng của Lớp học: `followRedirects: false`, gặp
+chuyển hướng thì POST lại tới `Location` (GitHub trả "OK" 200 vì Google đi tiếp chuyển hướng bằng GET).
 
 ## Việc còn mở
 
