@@ -411,7 +411,7 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
       }
     }
   }
-  // Gemini could not score: the backup AIs (Groq, Cohere, GitHub Models, OpenRouter, Cerebras) try in turn.
+  // Gemini could not score: the backup AIs (Groq, Cohere, OpenRouter, Cerebras) try in turn.
   let backup = '';
   if (!parsed.ok) {
     const why = geminiDown

@@ -97,8 +97,6 @@ export interface ScriptProps {
   GROQ_API_KEY?: string;
   CEREBRAS_API_KEY?: string;
   COHERE_API_KEY?: string;
-  /** GitHub Models: fine-grained personal access token with the Models (models:read) permission. */
-  GITHUB_MODELS_TOKEN?: string;
   OPENROUTER_API_KEY?: string;
 }
 
@@ -108,7 +106,6 @@ export type SecretName =
   | 'GROQ_API_KEY'
   | 'CEREBRAS_API_KEY'
   | 'COHERE_API_KEY'
-  | 'GITHUB_MODELS_TOKEN'
   | 'OPENROUTER_API_KEY';
 
 export interface HttpRequest {

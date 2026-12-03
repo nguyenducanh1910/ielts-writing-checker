@@ -125,7 +125,6 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     expect(s.backups.map((b: any) => [b.id, b.hasKey])).toEqual([
       ['groq', true],
       ['cohere', true],
-      ['github', false],
       ['openrouter', false],
       ['cerebras', false],
     ]);

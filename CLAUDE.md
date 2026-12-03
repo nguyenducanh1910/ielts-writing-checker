@@ -86,12 +86,12 @@ tách khỏi "Speaking chờ duyệt", lọc theo kỹ năng ở trang Bài nộ
 Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "Chấm ngay" ở trang Bài nộp (`sync.now` với
 `courseWorkId` chỉ chấm 1 bài tập) · `2026-12-03.5` Writing: trạng thái AI (`portal.essays.status` trả `ai`),
 `retryFailedAiJobs` (20 phút, tối đa 3 lần; `portal.ai.retry` từ nút Chấm ngay), AI dự phòng `BACKUP_AIS` trong
-`shared/aiScoring.ts` (Groq → Cohere → GitHub Models → OpenRouter → Cerebras, API chuẩn OpenAI, khoá ở Script Properties nhập từ Cài đặt) ·
-`2026-12-03.6` Lớp học: `callBackupAi_` = Groq → Cohere → GitHub Models → OpenRouter (`OPENAI_COMPAT_AIS_`;
+`shared/aiScoring.ts` (Groq → Cohere → OpenRouter → Cerebras, API chuẩn OpenAI, khoá ở Script Properties nhập từ Cài đặt) ·
+`2026-12-03.6` Lớp học: `callBackupAi_` = Groq → Cohere → OpenRouter (`OPENAI_COMPAT_AIS_`;
 khoá nhập ở menu "4. Khoá AI dự phòng") · `2026-12-03.7` gỡ Mistral ở cả hai hệ thống (gói Free không còn API miễn phí);
-GitHub Models gửi kèm `X-GitHub-Api-Version` · `2026-12-03.8` AI dự phòng của Lớp học: `followRedirects: false`, gặp
-chuyển hướng thì POST lại tới `Location` (giả thuyết chuyển hướng đã bị loại: GitHub trả thẳng 200 "OK") · `2026-12-03.9`
-`diagGithubOnce_` trong lượt mỗi giờ: thử 5 cách gọi GitHub Models một lần, ghi vào _Nhật ký_ ("Chẩn đoán GitHub Models").
+`2026-12-04.1` gỡ GitHub Models ở cả hai hệ thống: gọi từ Apps Script luôn nhận
+200 `text/plain` "OK" không có header của GitHub (bị chặn trước khi tới GitHub; không phải lỗi token, không phải
+chuyển hướng), địa chỉ cũ `models.inference.ai.azure.com` đã mất DNS. Chưa AI dự phòng nào đọc ảnh Task 1.
 
 ## Việc còn mở
 

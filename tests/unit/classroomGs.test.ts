@@ -1336,8 +1336,8 @@ describe('class system code (classroom/Code.gs)', () => {
       expect(gs.pGradeKind_(st({ status: 'pending', ai }), null)).toBe('web');
   });
 
-  it('backup AIs after Groq: Cohere, GitHub Models (reads images), then OpenRouter', () => {
-    const props = memoryProps({ COHERE_API_KEY: 'co_key', GITHUB_MODELS_TOKEN: 'github_pat_x' });
+  it('backup AIs after Groq: Cohere, then OpenRouter', () => {
+    const props = memoryProps({ COHERE_API_KEY: 'co_key', OPENROUTER_API_KEY: 'or_key' });
     const asked: string[] = [];
     let cohereCode = 402;
     const gs = load({
@@ -1345,7 +1345,6 @@ describe('class system code (classroom/Code.gs)', () => {
       UrlFetchApp: {
         fetch: (url: string, opts: { payload: string; headers: Record<string, string> }) => {
           asked.push(new URL(url).host);
-          const body = JSON.parse(opts.payload);
           const ok = (json: unknown) => ({
             getResponseCode: () => 200,
             getContentText: () =>
@@ -1358,28 +1357,24 @@ describe('class system code (classroom/Code.gs)', () => {
                   getResponseCode: () => cohereCode,
                   getContentText: () => '{"message":"no plan"}',
                 };
-          expect(opts.headers.Authorization).toBe('Bearer github_pat_x');
-          expect(opts.headers['X-GitHub-Api-Version']).toBe('2022-11-28');
-          return ok({
-            by: 'github',
-            parts: Array.isArray(body.messages[0].content) ? 'image' : 'text',
-          });
+          expect(opts.headers.Authorization).toBe('Bearer or_key');
+          return ok({ by: 'openrouter' });
         },
       },
     });
     gs.AI_PROVIDER_ = 'gemini';
-    // Cohere refuses (402): GitHub Models scores, with the handwritten page as an image
+    // No backup AI reads images: a handwritten page is left for Gemini
     const img = { inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } };
-    expect(gs.callBackupAi_([{ text: 'Grade.' }, img])).toEqual({ by: 'github', parts: 'image' });
-    expect(asked).toEqual(['models.github.ai']); // Cohere does not read images: not asked
-    expect(gs.aiProviderName_(vm.runInContext('AI_PROVIDER_', gs))).toBe('GitHub Models');
-    asked.length = 0;
-    expect(gs.callBackupAi_([{ text: 'Grade.' }])).toEqual({ by: 'github', parts: 'text' });
-    expect(asked).toEqual(['api.cohere.ai', 'models.github.ai']);
+    expect(gs.callBackupAi_([{ text: 'Grade.' }, img])).toBeUndefined();
+    expect(asked).toEqual([]);
+    // Cohere refuses (402): OpenRouter scores
+    expect(gs.callBackupAi_([{ text: 'Grade.' }])).toEqual({ by: 'openrouter' });
+    expect(asked).toEqual(['api.cohere.ai', 'openrouter.ai']);
+    expect(gs.aiProviderName_(vm.runInContext('AI_PROVIDER_', gs))).toBe('OpenRouter');
     // Cohere refused once in this run: not asked again
     asked.length = 0;
     gs.callBackupAi_([{ text: 'Grade.' }]);
-    expect(asked).toEqual(['models.github.ai']);
+    expect(asked).toEqual(['openrouter.ai']);
     // A recording without a Groq key (no transcript): they cannot grade it
     asked.length = 0;
     expect(
@@ -1753,7 +1748,7 @@ describe('class system code (classroom/Code.gs)', () => {
   });
 
   it('a backup AI that redirects is asked again by POST at the new address', () => {
-    const props = memoryProps({ GITHUB_MODELS_TOKEN: 'github_pat_x' });
+    const props = memoryProps({ OPENROUTER_API_KEY: 'or_key' });
     const calls: { url: string; method: string; body: string }[] = [];
     const gs = load({
       PropertiesService: props.service,
@@ -1764,7 +1759,7 @@ describe('class system code (classroom/Code.gs)', () => {
         ) => {
           calls.push({ url, method: opts.method, body: opts.payload });
           expect(opts.followRedirects).toBe(false);
-          if (url.endsWith('/inference/chat/completions'))
+          if (url.endsWith('/api/v1/chat/completions'))
             return {
               getResponseCode: () => 307,
               getHeaders: () => ({ Location: '/v2/chat/completions' }),
@@ -1781,8 +1776,8 @@ describe('class system code (classroom/Code.gs)', () => {
     });
     expect(gs.callBackupAi_([{ text: 'Grade.' }])).toEqual({ ok: true });
     expect(calls.map((c) => c.url)).toEqual([
-      'https://models.github.ai/inference/chat/completions',
-      'https://models.github.ai/v2/chat/completions',
+      'https://openrouter.ai/api/v1/chat/completions',
+      'https://openrouter.ai/v2/chat/completions',
     ]);
     expect(calls[1].method).toBe('post');
     expect(calls[1].body).toBe(calls[0].body);

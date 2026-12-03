@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.9';
+const CLASSROOM_VERSION = '2026-12-04.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -179,7 +179,7 @@ function onOpen() {
     .addItem('1. Cài đặt lần đầu', 'setup')
     .addItem('2. Nhập Gemini API key', 'setApiKey')
     .addItem('3. Kết nối web chấm Writing', 'connectWritingSite')
-    .addItem('4. Khoá AI dự phòng (Cohere, GitHub Models…)', 'setBackupAiKeys')
+    .addItem('4. Khoá AI dự phòng (Cohere, OpenRouter…)', 'setBackupAiKeys')
     .addSeparator()
     .addItem('Giao bài: kiểm tra trước (không đăng)', 'menuCheckAssign')
     .addItem('Giao bài: tạo Form & đăng lên Classroom', 'menuAssign')
@@ -666,7 +666,6 @@ function hourlyJob_() {
   safeStep_('Cập nhật nhanh', ensureQuickSyncTrigger_);
   safeStep_('Kiểm tra hệ thống', ensureWatchdogTrigger_);
   safeStep_('Lịch chấm', ensureGradeSlotTrigger_);
-  safeStep_('Chẩn đoán GitHub Models', diagGithubOnce_);
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
   // Đêm khuya (1h–5h): chỉ kiểm tra sao lưu tuần và chạy đầy đủ 1 lượt lúc 2h sáng để tiết kiệm hạn mức 90 phút/ngày
   if (hour >= 1 && hour <= 5 && hour !== 2) {
@@ -2076,7 +2075,7 @@ function looksVietnamese_(res) {
   return vi / letters >= 0.04;
 }
 
-// ---- AI dự phòng: Groq, Cohere, GitHub Models, OpenRouter khi mọi model Gemini quá tải / hết lượt ----
+// ---- AI dự phòng: Groq, Cohere, OpenRouter khi mọi model Gemini quá tải / hết lượt ----
 let AI_PROVIDER_ = 'gemini';
 
 // ---- AI dự phòng 1: Groq (miễn phí) — Whisper chép lời ghi âm + model chữ chấm theo bản chép lời ----
@@ -2150,14 +2149,12 @@ function callGroq_(parts) {
   }
 }
 
-// ---- AI dự phòng 3–5 (03/12): Cohere, GitHub Models, OpenRouter — API chuẩn OpenAI, không cần thẻ ngân hàng ----
-// Không nghe được ghi âm: dùng bản chép lời Whisper của Groq (cần khoá Groq). GitHub Models (gpt-4.1) đọc được ảnh.
+// ---- AI dự phòng (03/12): Cohere, OpenRouter — API chuẩn OpenAI, không cần thẻ ngân hàng ----
+// Không nghe được ghi âm: dùng bản chép lời Whisper của Groq (cần khoá Groq). Chưa AI dự phòng nào đọc ảnh.
+// GitHub Models đã gỡ (04/12): từ máy chủ Google chỉ nhận về "OK", yêu cầu không tới được GitHub.
 const OPENAI_COMPAT_AIS_ = [
   { id: 'cohere', name: 'Cohere', prop: 'COHERE_API_KEY', model: 'command-a-03-2025', vision: false,
     url: 'https://api.cohere.ai/compatibility/v1/chat/completions', keyUrl: 'https://dashboard.cohere.com/api-keys' },
-  { id: 'github', name: 'GitHub Models', prop: 'GITHUB_MODELS_TOKEN', model: 'openai/gpt-4.1', vision: true,
-    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-    url: 'https://models.github.ai/inference/chat/completions', keyUrl: 'https://github.com/settings/personal-access-tokens/new' },
   { id: 'openrouter', name: 'OpenRouter', prop: 'OPENROUTER_API_KEY', model: 'openrouter/free', vision: false,
     url: 'https://openrouter.ai/api/v1/chat/completions', keyUrl: 'https://openrouter.ai/keys' },
 ];
@@ -2250,53 +2247,7 @@ function aiProviderName_(id) {
   return a ? a.name : '';
 }
 
-/**
- * Chẩn đoán 1 lần (lượt mỗi giờ kế tiếp): GitHub Models trả 200 "OK" thay vì JSON.
- * Thử vài cách gửi, ghi mã trạng thái, header và đầu câu trả lời vào sheet Nhật ký.
- * Chạy lại: xoá Script Property DIAG_GITHUB_DONE hoặc chạy diagGithub từ trình chỉnh sửa.
- */
-function diagGithubOnce_() {
-  const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('DIAG_GITHUB_DONE') || !props.getProperty('GITHUB_MODELS_TOKEN')) return;
-  props.setProperty('DIAG_GITHUB_DONE', '1');
-  diagGithub();
-}
-
-function diagGithub() {
-  const key = PropertiesService.getScriptProperties().getProperty('GITHUB_MODELS_TOKEN');
-  if (!key) return 'Chưa có khoá GitHub';
-  const gh = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-  const msg = [{ role: 'user', content: 'Return JSON {"ok": true}.' }];
-  const variants = [
-    ['A gốc', 'https://models.github.ai/inference/chat/completions', gh, { model: 'openai/gpt-4.1', messages: msg, response_format: { type: 'json_object' } }],
-    ['B không json_object', 'https://models.github.ai/inference/chat/completions', gh, { model: 'openai/gpt-4.1', messages: msg }],
-    ['C gpt-4.1-mini', 'https://models.github.ai/inference/chat/completions', gh, { model: 'openai/gpt-4.1-mini', messages: msg }],
-    ['D không header GitHub', 'https://models.github.ai/inference/chat/completions', {}, { model: 'openai/gpt-4.1', messages: msg }],
-    ['E endpoint Azure cũ', 'https://models.inference.ai.azure.com/chat/completions', {}, { model: 'gpt-4.1', messages: msg }],
-  ];
-  const out = [];
-  variants.forEach(v => {
-    try {
-      const r = UrlFetchApp.fetch(v[1], {
-        method: 'post', contentType: 'application/json',
-        headers: Object.assign({ Authorization: 'Bearer ' + key }, v[2]),
-        payload: JSON.stringify(v[3]), muteHttpExceptions: true, followRedirects: false,
-      });
-      const h = r.getHeaders();
-      const hs = Object.keys(h).filter(k => !/^(date|set-cookie|strict-transport|alt-svc|cache-control|expires|pragma)/i.test(k))
-        .map(k => k + '=' + String(h[k]).slice(0, 60)).join('; ');
-      out.push(v[0] + ': ' + r.getResponseCode() + ' «' + r.getContentText().slice(0, 160).replace(/\s+/g, ' ') + '» [' + hs.slice(0, 400) + ']');
-    } catch (e) {
-      out.push(v[0] + ': lỗi ' + e.message);
-    }
-  });
-  const text = out.join('\n');
-  console.log(text);
-  log_('Chẩn đoán GitHub Models', text);
-  return text;
-}
-
-/** Khi Gemini không chấm được: thử Groq, Cohere, GitHub Models rồi OpenRouter. */
+/** Khi Gemini không chấm được: thử Groq, Cohere rồi OpenRouter. */
 function callBackupAi_(parts) {
   // File lớn đã tải lên Gemini (file_data): AI dự phòng không đọc được, không chấm thay
   if (parts.some(p => p && p.file_data)) return undefined;
@@ -2309,7 +2260,7 @@ function callBackupAi_(parts) {
   return undefined;
 }
 
-/** Menu: lưu khoá các AI dự phòng (Cohere, GitHub Models, OpenRouter, Groq) rồi thử kết nối. */
+/** Menu: lưu khoá các AI dự phòng (Cohere, OpenRouter, Groq) rồi thử kết nối. */
 function setBackupAiKeys() {
   const ui = SpreadsheetApp.getUi();
   const props = PropertiesService.getScriptProperties();
@@ -2318,7 +2269,7 @@ function setBackupAiKeys() {
     const a = list[i];
     const has = Boolean(props.getProperty(a.prop));
     const r = ui.prompt('Khoá ' + a.name + (has ? ' (đã có — để trống nếu không đổi)' : ''),
-      'Lấy khoá miễn phí tại ' + a.keyUrl + (a.id === 'github' ? ' (Permissions → Models: Read-only)' : '') +
+      'Lấy khoá miễn phí tại ' + a.keyUrl +
       '\nDán khoá vào đây (để trống để bỏ qua):', ui.ButtonSet.OK_CANCEL);
     if (r.getSelectedButton() !== ui.Button.OK) return;
     const key = r.getResponseText().replace(/\s+/g, '');
