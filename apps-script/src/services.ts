@@ -97,12 +97,21 @@ export interface ScriptProps {
   MISTRAL_API_KEY?: string;
   GROQ_API_KEY?: string;
   CEREBRAS_API_KEY?: string;
+  COHERE_API_KEY?: string;
+  /** GitHub Models: fine-grained personal access token with the Models (models:read) permission. */
+  GITHUB_MODELS_TOKEN?: string;
   OPENROUTER_API_KEY?: string;
 }
 
 /** Keys that the admin may set from the website (Settings → Automatic scoring). */
 export type SecretName =
-  'GEMINI_API_KEY' | 'MISTRAL_API_KEY' | 'GROQ_API_KEY' | 'CEREBRAS_API_KEY' | 'OPENROUTER_API_KEY';
+  | 'GEMINI_API_KEY'
+  | 'MISTRAL_API_KEY'
+  | 'GROQ_API_KEY'
+  | 'CEREBRAS_API_KEY'
+  | 'COHERE_API_KEY'
+  | 'GITHUB_MODELS_TOKEN'
+  | 'OPENROUTER_API_KEY';
 
 export interface HttpRequest {
   url: string;

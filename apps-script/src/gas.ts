@@ -24,6 +24,8 @@ function scriptProps(): ScriptProps {
     MISTRAL_API_KEY: p.getProperty('MISTRAL_API_KEY') ?? undefined,
     GROQ_API_KEY: p.getProperty('GROQ_API_KEY') ?? undefined,
     CEREBRAS_API_KEY: p.getProperty('CEREBRAS_API_KEY') ?? undefined,
+    COHERE_API_KEY: p.getProperty('COHERE_API_KEY') ?? undefined,
+    GITHUB_MODELS_TOKEN: p.getProperty('GITHUB_MODELS_TOKEN') ?? undefined,
     OPENROUTER_API_KEY: p.getProperty('OPENROUTER_API_KEY') ?? undefined,
   };
 }

@@ -175,21 +175,30 @@ function httpFailure(tool: string, status: number, text: string): AiReply {
 }
 
 /**
+ * GitHub Models: khoá là một "fine-grained personal access token" có quyền Models (models:read).
  * AI dự phòng khi Gemini quá tải, hết lượt hay trả lời sai định dạng (03/12). Tất cả dùng API chuẩn
  * OpenAI (chat/completions + JSON mode); khoá ở Script Properties, model đổi được trong Cài đặt.
  * Thứ tự trong danh sách là thứ tự thử.
  */
 export interface BackupAi {
-  id: 'mistral' | 'groq' | 'cerebras' | 'openrouter';
+  id: 'mistral' | 'groq' | 'cohere' | 'github' | 'openrouter' | 'cerebras';
   name: string;
   url: string;
   defaultModel: string;
   /** Script Property holding the key. */
-  keyProp: 'MISTRAL_API_KEY' | 'GROQ_API_KEY' | 'CEREBRAS_API_KEY' | 'OPENROUTER_API_KEY';
+  keyProp:
+    | 'MISTRAL_API_KEY'
+    | 'GROQ_API_KEY'
+    | 'COHERE_API_KEY'
+    | 'GITHUB_MODELS_TOKEN'
+    | 'OPENROUTER_API_KEY'
+    | 'CEREBRAS_API_KEY';
   /** Where the teacher gets a free key. */
   keyUrl: string;
   /** Reads the Task 1 chart image. */
   vision: boolean;
+  /** How to get the key, for the Settings page. */
+  keyHint?: string;
 }
 
 export const BACKUP_AIS: BackupAi[] = [
@@ -212,13 +221,25 @@ export const BACKUP_AIS: BackupAi[] = [
     vision: false,
   },
   {
-    id: 'cerebras',
-    name: 'Cerebras',
-    url: 'https://api.cerebras.ai/v1/chat/completions',
-    defaultModel: 'gpt-oss-120b',
-    keyProp: 'CEREBRAS_API_KEY',
-    keyUrl: 'https://cloud.cerebras.ai',
+    id: 'cohere',
+    name: 'Cohere',
+    url: 'https://api.cohere.ai/compatibility/v1/chat/completions',
+    defaultModel: 'command-a-03-2025',
+    keyProp: 'COHERE_API_KEY',
+    keyUrl: 'https://dashboard.cohere.com/api-keys',
     vision: false,
+    keyHint: 'Đăng ký xong là có sẵn khoá Trial (mục API Keys), không cần thẻ; 1.000 lượt/tháng.',
+  },
+  {
+    id: 'github',
+    name: 'GitHub Models',
+    url: 'https://models.github.ai/inference/chat/completions',
+    defaultModel: 'openai/gpt-4.1',
+    keyProp: 'GITHUB_MODELS_TOKEN',
+    keyUrl: 'https://github.com/settings/personal-access-tokens/new',
+    vision: true,
+    keyHint:
+      'Đặt tên token, mục Permissions chọn Models: Read-only, bấm Generate token rồi chép (dạng github_pat_…).',
   },
   {
     id: 'openrouter',
@@ -227,6 +248,15 @@ export const BACKUP_AIS: BackupAi[] = [
     defaultModel: 'openrouter/free',
     keyProp: 'OPENROUTER_API_KEY',
     keyUrl: 'https://openrouter.ai/keys',
+    vision: false,
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    url: 'https://api.cerebras.ai/v1/chat/completions',
+    defaultModel: 'gpt-oss-120b',
+    keyProp: 'CEREBRAS_API_KEY',
+    keyUrl: 'https://cloud.cerebras.ai',
     vision: false,
   },
 ];

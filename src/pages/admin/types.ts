@@ -83,6 +83,7 @@ export interface AiSettings {
     model: string;
     defaultModel: string;
     vision: boolean;
+    keyHint?: string;
   }>;
 }
 

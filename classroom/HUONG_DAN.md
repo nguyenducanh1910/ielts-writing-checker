@@ -309,7 +309,7 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
   duyệt ở trang Chấm Writing, hoặc tự gửi sau 12 giờ), **AI lỗi · sẽ thử lại**.
 - AI chấm lỗi (quá tải, hết lượt, trả lời sai định dạng): web Writing tự thử lại sau 20 phút, tối đa 3 lần liền.
   Nút **Chấm ngay bài tập này** nhờ AI chấm lại ngay các bài lỗi của bài tập đó.
-- **AI dự phòng** (web Writing → Cài đặt → Chấm tự động): khi Gemini không chấm được, lần lượt Mistral, Groq, Cerebras,
-  OpenRouter chấm thay (AI nào chưa có khoá thì bỏ qua). Bản nháp vẫn chờ thầy duyệt; cảnh báo trên trang chấm ghi
-  AI nào đã chấm. Chỉ Mistral đọc được ảnh biểu đồ Task 1. Bài do AI dự phòng chấm không tính vào thống kê "Gemini lệch
+- **AI dự phòng** (web Writing → Cài đặt → Chấm tự động): khi Gemini không chấm được, lần lượt Mistral, Groq, Cohere,
+  GitHub Models, OpenRouter, Cerebras chấm thay (AI nào chưa có khoá thì bỏ qua). Bản nháp vẫn chờ thầy duyệt; cảnh báo trên trang chấm ghi
+  AI nào đã chấm. Mistral và GitHub Models đọc được ảnh biểu đồ Task 1. GitHub Models dùng "personal access token" của GitHub có quyền Models. Bài do AI dự phòng chấm không tính vào thống kê "Gemini lệch
   bao nhiêu so với thầy".

@@ -857,6 +857,7 @@ function settingsView(ctx: Ctx) {
       model: setting(ctx, `ai_backup_model_${b.id}`, '') || b.defaultModel,
       defaultModel: b.defaultModel,
       vision: b.vision,
+      keyHint: b.keyHint ?? '',
     })),
   };
 }

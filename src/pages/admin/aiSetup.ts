@@ -193,6 +193,7 @@ export function aiSetupPage(): Node {
                         control: k,
                         hint:
                           `Lấy khoá miễn phí: ${b.keyUrl}` +
+                          (b.keyHint ? ` — ${b.keyHint}` : '') +
                           (b.vision
                             ? ' · đọc được ảnh biểu đồ Task 1'
                             : ' · không đọc ảnh biểu đồ (chấm Task 1 theo đề và bài viết)'),

@@ -125,8 +125,10 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     expect(s.backups.map((b: any) => [b.id, b.hasKey])).toEqual([
       ['mistral', true],
       ['groq', true],
-      ['cerebras', false],
+      ['cohere', false],
+      ['github', false],
       ['openrouter', false],
+      ['cerebras', false],
     ]);
     expect(JSON.stringify(s)).not.toContain('mistral_key_0123456789ab');
     const asked: string[] = [];
