@@ -90,7 +90,8 @@ Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "C
 `2026-12-03.6` Lớp học: `callBackupAi_` = Groq → Cohere → GitHub Models → OpenRouter (`OPENAI_COMPAT_AIS_`;
 khoá nhập ở menu "4. Khoá AI dự phòng") · `2026-12-03.7` gỡ Mistral ở cả hai hệ thống (gói Free không còn API miễn phí);
 GitHub Models gửi kèm `X-GitHub-Api-Version` · `2026-12-03.8` AI dự phòng của Lớp học: `followRedirects: false`, gặp
-chuyển hướng thì POST lại tới `Location` (GitHub trả "OK" 200 vì Google đi tiếp chuyển hướng bằng GET).
+chuyển hướng thì POST lại tới `Location` (giả thuyết chuyển hướng đã bị loại: GitHub trả thẳng 200 "OK") · `2026-12-03.9`
+`diagGithubOnce_` trong lượt mỗi giờ: thử 5 cách gọi GitHub Models một lần, ghi vào _Nhật ký_ ("Chẩn đoán GitHub Models").
 
 ## Việc còn mở
 

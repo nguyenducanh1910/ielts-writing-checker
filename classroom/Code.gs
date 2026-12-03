@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.8';
+const CLASSROOM_VERSION = '2026-12-03.9';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -666,6 +666,7 @@ function hourlyJob_() {
   safeStep_('Cập nhật nhanh', ensureQuickSyncTrigger_);
   safeStep_('Kiểm tra hệ thống', ensureWatchdogTrigger_);
   safeStep_('Lịch chấm', ensureGradeSlotTrigger_);
+  safeStep_('Chẩn đoán GitHub Models', diagGithubOnce_);
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
   // Đêm khuya (1h–5h): chỉ kiểm tra sao lưu tuần và chạy đầy đủ 1 lượt lúc 2h sáng để tiết kiệm hạn mức 90 phút/ngày
   if (hour >= 1 && hour <= 5 && hour !== 2) {
@@ -2247,6 +2248,52 @@ function aiProviderName_(id) {
   if (id === 'groq') return 'Groq';
   const a = OPENAI_COMPAT_AIS_.filter(x => x.id === id)[0];
   return a ? a.name : '';
+}
+
+/**
+ * Chẩn đoán 1 lần (lượt mỗi giờ kế tiếp): GitHub Models trả 200 "OK" thay vì JSON.
+ * Thử vài cách gửi, ghi mã trạng thái, header và đầu câu trả lời vào sheet Nhật ký.
+ * Chạy lại: xoá Script Property DIAG_GITHUB_DONE hoặc chạy diagGithub từ trình chỉnh sửa.
+ */
+function diagGithubOnce_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('DIAG_GITHUB_DONE') || !props.getProperty('GITHUB_MODELS_TOKEN')) return;
+  props.setProperty('DIAG_GITHUB_DONE', '1');
+  diagGithub();
+}
+
+function diagGithub() {
+  const key = PropertiesService.getScriptProperties().getProperty('GITHUB_MODELS_TOKEN');
+  if (!key) return 'Chưa có khoá GitHub';
+  const gh = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  const msg = [{ role: 'user', content: 'Return JSON {"ok": true}.' }];
+  const variants = [
+    ['A gốc', 'https://models.github.ai/inference/chat/completions', gh, { model: 'openai/gpt-4.1', messages: msg, response_format: { type: 'json_object' } }],
+    ['B không json_object', 'https://models.github.ai/inference/chat/completions', gh, { model: 'openai/gpt-4.1', messages: msg }],
+    ['C gpt-4.1-mini', 'https://models.github.ai/inference/chat/completions', gh, { model: 'openai/gpt-4.1-mini', messages: msg }],
+    ['D không header GitHub', 'https://models.github.ai/inference/chat/completions', {}, { model: 'openai/gpt-4.1', messages: msg }],
+    ['E endpoint Azure cũ', 'https://models.inference.ai.azure.com/chat/completions', {}, { model: 'gpt-4.1', messages: msg }],
+  ];
+  const out = [];
+  variants.forEach(v => {
+    try {
+      const r = UrlFetchApp.fetch(v[1], {
+        method: 'post', contentType: 'application/json',
+        headers: Object.assign({ Authorization: 'Bearer ' + key }, v[2]),
+        payload: JSON.stringify(v[3]), muteHttpExceptions: true, followRedirects: false,
+      });
+      const h = r.getHeaders();
+      const hs = Object.keys(h).filter(k => !/^(date|set-cookie|strict-transport|alt-svc|cache-control|expires|pragma)/i.test(k))
+        .map(k => k + '=' + String(h[k]).slice(0, 60)).join('; ');
+      out.push(v[0] + ': ' + r.getResponseCode() + ' «' + r.getContentText().slice(0, 160).replace(/\s+/g, ' ') + '» [' + hs.slice(0, 400) + ']');
+    } catch (e) {
+      out.push(v[0] + ': lỗi ' + e.message);
+    }
+  });
+  const text = out.join('\n');
+  console.log(text);
+  log_('Chẩn đoán GitHub Models', text);
+  return text;
 }
 
 /** Khi Gemini không chấm được: thử Groq, Cohere, GitHub Models rồi OpenRouter. */
