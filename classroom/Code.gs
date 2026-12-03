@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.6';
+const CLASSROOM_VERSION = '2026-12-03.7';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2075,47 +2075,8 @@ function looksVietnamese_(res) {
   return vi / letters >= 0.04;
 }
 
-// ---- AI dự phòng 2: Mistral (Voxtral nghe được ghi âm) khi mọi model Gemini quá tải / hết lượt ----
+// ---- AI dự phòng: Groq, Cohere, GitHub Models, OpenRouter khi mọi model Gemini quá tải / hết lượt ----
 let AI_PROVIDER_ = 'gemini';
-let MISTRAL_DOWN_ = false;
-
-/** undefined: không dùng được Mistral (chưa có khoá, có ảnh/PDF, lỗi…). */
-function callMistral_(parts) {
-  const key = PropertiesService.getScriptProperties().getProperty('MISTRAL_API_KEY');
-  if (!key || MISTRAL_DOWN_) return undefined;
-  const content = [];
-  let audio = false;
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
-    if (p.text !== undefined) content.push({ type: 'text', text: String(p.text) });
-    else if (p.inline_data && /^audio\//.test(p.inline_data.mime_type)) { content.push({ type: 'input_audio', input_audio: p.inline_data.data }); audio = true; }
-    else return undefined; // ảnh, PDF, video: Mistral không đọc được ở đây
-  }
-  const model = audio ? 'voxtral-small-latest' : 'mistral-small-latest';
-  try {
-    const resp = UrlFetchApp.fetch('https://api.mistral.ai/v1/chat/completions', {
-      method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + key },
-      payload: JSON.stringify({ model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
-      muteHttpExceptions: true,
-    });
-    const code = resp.getResponseCode();
-    const body = resp.getContentText();
-    if (code !== 200) {
-      console.log('Mistral ' + code + ' (' + model + '): ' + body.slice(0, 300));
-      if (code === 401 || code === 403 || code === 429 || code >= 500) MISTRAL_DOWN_ = true;
-      return undefined;
-    }
-    const data = JSON.parse(body);
-    const msg = data.choices && data.choices[0] && data.choices[0].message;
-    const text = msg ? (typeof msg.content === 'string' ? msg.content : (msg.content || []).map(c => c.text || '').join('')) : '';
-    const parsed = tryParseJson_(text);
-    if (parsed !== undefined) AI_PROVIDER_ = 'mistral';
-    return parsed;
-  } catch (e) {
-    console.log('Mistral lỗi: ' + e.message);
-    return undefined;
-  }
-}
 
 // ---- AI dự phòng 1: Groq (miễn phí) — Whisper chép lời ghi âm + model chữ chấm theo bản chép lời ----
 let GROQ_DOWN_ = false;
@@ -2194,6 +2155,7 @@ const OPENAI_COMPAT_AIS_ = [
   { id: 'cohere', name: 'Cohere', prop: 'COHERE_API_KEY', model: 'command-a-03-2025', vision: false,
     url: 'https://api.cohere.ai/compatibility/v1/chat/completions', keyUrl: 'https://dashboard.cohere.com/api-keys' },
   { id: 'github', name: 'GitHub Models', prop: 'GITHUB_MODELS_TOKEN', model: 'openai/gpt-4.1', vision: true,
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
     url: 'https://models.github.ai/inference/chat/completions', keyUrl: 'https://github.com/settings/personal-access-tokens/new' },
   { id: 'openrouter', name: 'OpenRouter', prop: 'OPENROUTER_API_KEY', model: 'openrouter/free', vision: false,
     url: 'https://openrouter.ai/api/v1/chat/completions', keyUrl: 'https://openrouter.ai/keys' },
@@ -2239,7 +2201,8 @@ function callOpenAiCompat_(ai, parts) {
   const textOnly = content.every(c => c.type === 'text');
   try {
     const resp = UrlFetchApp.fetch(ai.url, {
-      method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + key },
+      method: 'post', contentType: 'application/json',
+      headers: Object.assign({ Authorization: 'Bearer ' + key }, ai.headers || {}),
       payload: JSON.stringify({
         model: ai.model, temperature: 0.2, response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: textOnly ? content.map(c => c.text).join('\n\n') : content }],
@@ -2253,7 +2216,11 @@ function callOpenAiCompat_(ai, parts) {
       if (code === 401 || code === 402 || code === 403 || code === 429 || code >= 500) COMPAT_DOWN_[ai.id] = true;
       return undefined;
     }
-    const data = JSON.parse(body);
+    let data;
+    try { data = JSON.parse(body); } catch (e) {
+      console.log(ai.name + ' trả lời không phải JSON (' + ai.model + '): ' + body.slice(0, 300));
+      return undefined;
+    }
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     const text = msg ? (typeof msg.content === 'string' ? msg.content : (msg.content || []).map(c => c.text || '').join('')) : '';
     const parsed = tryParseJson_(text);
@@ -2269,12 +2236,11 @@ function callOpenAiCompat_(ai, parts) {
 /** Tên AI để ghi trong "Trạng thái chấm" (Đã chấm (AI · Groq) — chờ duyệt). */
 function aiProviderName_(id) {
   if (id === 'groq') return 'Groq';
-  if (id === 'mistral') return 'Mistral';
   const a = OPENAI_COMPAT_AIS_.filter(x => x.id === id)[0];
   return a ? a.name : '';
 }
 
-/** Khi Gemini không chấm được: thử Groq, Cohere, GitHub Models, OpenRouter rồi Mistral. */
+/** Khi Gemini không chấm được: thử Groq, Cohere, GitHub Models rồi OpenRouter. */
 function callBackupAi_(parts) {
   // File lớn đã tải lên Gemini (file_data): AI dự phòng không đọc được, không chấm thay
   if (parts.some(p => p && p.file_data)) return undefined;
@@ -2284,7 +2250,7 @@ function callBackupAi_(parts) {
     const r = callOpenAiCompat_(OPENAI_COMPAT_AIS_[i], parts);
     if (r !== undefined) return r;
   }
-  return callMistral_(parts);
+  return undefined;
 }
 
 /** Menu: lưu khoá các AI dự phòng (Cohere, GitHub Models, OpenRouter, Groq) rồi thử kết nối. */
@@ -2316,9 +2282,6 @@ function kiemTraAiDuPhong() {
     COMPAT_DOWN_[a.id] = false;
     lines.push(a.name + ': ' + (callOpenAiCompat_(a, [{ text: 'Return JSON {"ok": true}.' }]) !== undefined ? 'dùng được ✓' : 'lỗi (khoá sai, hết lượt hoặc tài khoản chưa bật gói) — xem Nhật ký thực thi'));
   });
-  MISTRAL_DOWN_ = false;
-  if (PropertiesService.getScriptProperties().getProperty('MISTRAL_API_KEY'))
-    lines.push('Mistral: ' + (callMistral_([{ text: 'Return JSON {"ok": true}.' }]) !== undefined ? 'dùng được ✓' : 'lỗi (tài khoản Free cần bật pay-as-you-go)'));
   const msg = 'AI dự phòng (khi Gemini không chấm được):\n' + lines.join('\n');
   console.log(msg);
   return msg;
@@ -2329,26 +2292,6 @@ function kiemTraGroq() {
   GROQ_DOWN_ = false;
   const res = callGroq_([{ text: 'Return JSON {"ok": true}.' }]);
   const msg = res === undefined ? 'Groq chưa dùng được (chưa có khoá GROQ_API_KEY, khoá sai hoặc hết lượt) — xem Nhật ký thực thi.' : 'Groq dùng được: ' + JSON.stringify(res);
-  console.log(msg);
-  return msg;
-}
-
-/** Chạy từ trình chỉnh sửa (hoặc menu): lưu khoá Mistral API. */
-function setMistralKey() {
-  const ui = SpreadsheetApp.getUi();
-  const r = ui.prompt('Mistral API key', 'Tạo khoá miễn phí tại https://console.mistral.ai (API Keys) rồi dán vào đây:', ui.ButtonSet.OK_CANCEL);
-  if (r.getSelectedButton() !== ui.Button.OK) return;
-  const key = r.getResponseText().trim();
-  if (!key) return;
-  PropertiesService.getScriptProperties().setProperty('MISTRAL_API_KEY', key);
-  ui.alert('Đã lưu khoá Mistral (trong Script Properties). Chạy hàm kiemTraMistral để thử.');
-}
-
-/** Chạy từ trình chỉnh sửa: thử khoá Mistral bằng 1 lượt gọi nhỏ. */
-function kiemTraMistral() {
-  MISTRAL_DOWN_ = false;
-  const res = callMistral_([{ text: 'Return JSON {"ok": true}.' }]);
-  const msg = res === undefined ? 'Mistral chưa dùng được (chưa có khoá, khoá sai hoặc hết lượt) — xem Nhật ký thực thi.' : 'Mistral dùng được: ' + JSON.stringify(res);
   console.log(msg);
   return msg;
 }
@@ -2589,8 +2532,8 @@ function callGemini_(parts, cfg) {
       throw new PermanentError('Gemini ' + code + ': ' + String(msg).slice(0, 300));
     }
   }
-  const viaMistral = callBackupAi_(parts);
-  if (viaMistral !== undefined) return viaMistral;
+  const viaBackup = callBackupAi_(parts);
+  if (viaBackup !== undefined) return viaBackup;
   if (badJson && !overloaded) throw new TransientError('AI trả lời sai định dạng, sẽ chấm lại lần sau');
   if (empty && !overloaded) throw new AiEmptyError('AI không trả kết quả (' + empty + '), sẽ chấm lại lần sau');
   if (!overloaded) {

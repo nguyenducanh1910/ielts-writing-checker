@@ -181,13 +181,12 @@ function httpFailure(tool: string, status: number, text: string): AiReply {
  * Thứ tự trong danh sách là thứ tự thử.
  */
 export interface BackupAi {
-  id: 'mistral' | 'groq' | 'cohere' | 'github' | 'openrouter' | 'cerebras';
+  id: 'groq' | 'cohere' | 'github' | 'openrouter' | 'cerebras';
   name: string;
   url: string;
   defaultModel: string;
   /** Script Property holding the key. */
   keyProp:
-    | 'MISTRAL_API_KEY'
     | 'GROQ_API_KEY'
     | 'COHERE_API_KEY'
     | 'GITHUB_MODELS_TOKEN'
@@ -201,16 +200,17 @@ export interface BackupAi {
   keyHint?: string;
 }
 
+/** Request headers for a backup AI (GitHub Models also wants its API version headers). */
+export function backupAiHeaders(b: Pick<BackupAi, 'id'>, key: string): Record<string, string> {
+  const h: Record<string, string> = { Authorization: `Bearer ${key}` };
+  if (b.id === 'github') {
+    h.Accept = 'application/vnd.github+json';
+    h['X-GitHub-Api-Version'] = '2022-11-28';
+  }
+  return h;
+}
+
 export const BACKUP_AIS: BackupAi[] = [
-  {
-    id: 'mistral',
-    name: 'Mistral',
-    url: 'https://api.mistral.ai/v1/chat/completions',
-    defaultModel: 'mistral-small-latest',
-    keyProp: 'MISTRAL_API_KEY',
-    keyUrl: 'https://console.mistral.ai/api-keys',
-    vision: true,
-  },
   {
     id: 'groq',
     name: 'Groq',
@@ -299,7 +299,7 @@ export function openAiRequestBody(opts: {
   });
 }
 
-/** Reads a chat/completions answer (Mistral, Groq, Cerebras, OpenRouter). */
+/** Reads a chat/completions answer (Groq, Cohere, GitHub Models, OpenRouter, Cerebras). */
 export function readOpenAiResponse(tool: string) {
   return (status: number, text: string): AiReply => {
     if (status !== 200) return httpFailure(tool, status, text);

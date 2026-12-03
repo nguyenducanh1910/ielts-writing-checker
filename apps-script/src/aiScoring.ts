@@ -22,6 +22,7 @@ import {
   CALIBRATE_MIN_BIAS,
   CALIBRATE_MIN_SAMPLES,
   calibrateScores,
+  backupAiHeaders,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_SAMPLES_PER_PROMPT,
   draftAsText,
@@ -178,7 +179,7 @@ function scoreWithBackups(
     const read = readOpenAiResponse(b.name);
     const req = (turns: Parameters<typeof openAiRequestBody>[0]['turns']): HttpRequest => ({
       url: b.url,
-      headers: { Authorization: `Bearer ${svc.props[b.keyProp] ?? ''}` },
+      headers: backupAiHeaders(b, svc.props[b.keyProp] ?? ''),
       body: openAiRequestBody({ model: b.model, system, turns, vision: b.vision }),
     });
     let reply: AiReply;
@@ -410,7 +411,7 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
       }
     }
   }
-  // Gemini could not score: the backup AIs (Mistral, Groq, Cerebras, OpenRouter) try in turn.
+  // Gemini could not score: the backup AIs (Groq, Cohere, GitHub Models, OpenRouter, Cerebras) try in turn.
   let backup = '';
   if (!parsed.ok) {
     const why = geminiDown
@@ -1027,7 +1028,7 @@ function testBackups(ctx: Ctx): Array<{ id: string; name: string; ok: boolean; m
       const [res] = ctx.svc.http.fetchAll([
         {
           url: b.url,
-          headers: { Authorization: `Bearer ${ctx.svc.props[b.keyProp] ?? ''}` },
+          headers: backupAiHeaders(b, ctx.svc.props[b.keyProp] ?? ''),
           body: openAiRequestBody({
             model: b.model,
             system: 'Reply with a JSON object.',

@@ -309,16 +309,21 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
   duyệt ở trang Chấm Writing, hoặc tự gửi sau 12 giờ), **AI lỗi · sẽ thử lại**.
 - AI chấm lỗi (quá tải, hết lượt, trả lời sai định dạng): web Writing tự thử lại sau 20 phút, tối đa 3 lần liền.
   Nút **Chấm ngay bài tập này** nhờ AI chấm lại ngay các bài lỗi của bài tập đó.
-- **AI dự phòng** (web Writing → Cài đặt → Chấm tự động): khi Gemini không chấm được, lần lượt Mistral, Groq, Cohere,
+- **AI dự phòng** (web Writing → Cài đặt → Chấm tự động): khi Gemini không chấm được, lần lượt Groq, Cohere,
   GitHub Models, OpenRouter, Cerebras chấm thay (AI nào chưa có khoá thì bỏ qua). Bản nháp vẫn chờ thầy duyệt; cảnh báo trên trang chấm ghi
-  AI nào đã chấm. Mistral và GitHub Models đọc được ảnh biểu đồ Task 1. GitHub Models dùng "personal access token" của GitHub có quyền Models. Bài do AI dự phòng chấm không tính vào thống kê "Gemini lệch
+  AI nào đã chấm. GitHub Models đọc được ảnh biểu đồ Task 1. GitHub Models dùng "personal access token" của GitHub có quyền Models. Bài do AI dự phòng chấm không tính vào thống kê "Gemini lệch
   bao nhiêu so với thầy".
 
 ## 17. Cập nhật 03/12: AI dự phòng cho Lớp học (Speaking, bài viết tay)
 
-- Khi Gemini không chấm được, Lớp học lần lượt thử **Groq → Cohere → GitHub Models → OpenRouter → Mistral**. Trạng thái
+- Khi Gemini không chấm được, Lớp học lần lượt thử **Groq → Cohere → GitHub Models → OpenRouter**. Trạng thái
   ghi rõ AI đã chấm, ví dụ "Đã chấm (AI · GitHub Models) — chờ duyệt".
 - Nhập khoá: menu **IELTS Checker → 4. Khoá AI dự phòng** (lần lượt từng AI, để trống để bỏ qua); xong sẽ tự kiểm tra kết
   nối và báo AI nào dùng được.
 - Cohere, GitHub Models, OpenRouter không nghe được ghi âm: chấm Speaking từ bản chép lời Whisper của Groq (cần khoá
   Groq). GitHub Models đọc được ảnh bài viết tay.
+
+## 18. Gỡ Mistral, sửa GitHub Models (2026-12-03.7)
+
+- Bỏ Mistral khỏi danh sách AI dự phòng ở cả web Writing và Lớp học (gói Free của Mistral không còn dùng được miễn phí).
+- GitHub Models: gửi thêm thông tin phiên bản mà GitHub yêu cầu; nếu GitHub trả lời lạ, Nhật ký thực thi ghi nguyên văn để dễ tìm lỗi.

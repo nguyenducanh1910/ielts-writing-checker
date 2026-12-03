@@ -1336,7 +1336,7 @@ describe('class system code (classroom/Code.gs)', () => {
       expect(gs.pGradeKind_(st({ status: 'pending', ai }), null)).toBe('web');
   });
 
-  it('backup AIs after Groq: Cohere, GitHub Models (reads images), OpenRouter, then Mistral', () => {
+  it('backup AIs after Groq: Cohere, GitHub Models (reads images), then OpenRouter', () => {
     const props = memoryProps({ COHERE_API_KEY: 'co_key', GITHUB_MODELS_TOKEN: 'github_pat_x' });
     const asked: string[] = [];
     let cohereCode = 402;
@@ -1359,6 +1359,7 @@ describe('class system code (classroom/Code.gs)', () => {
                   getContentText: () => '{"message":"no plan"}',
                 };
           expect(opts.headers.Authorization).toBe('Bearer github_pat_x');
+          expect(opts.headers['X-GitHub-Api-Version']).toBe('2022-11-28');
           return ok({
             by: 'github',
             parts: Array.isArray(body.messages[0].content) ? 'image' : 'text',
@@ -1747,7 +1748,7 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.collectFileParts_('big', '', { audioOnly: true }).notes).toEqual([
       'File "big.m4a" quá lớn (20MB) để chấm tự động (đã thử tải lên 2 lần không được).',
     ]);
-    // Groq / Mistral cannot read an uploaded file: they do not grade it instead of Gemini
+    // Backup AIs cannot read an uploaded file: they do not grade it instead of Gemini
     expect(gs.callBackupAi_(res.parts)).toBeUndefined();
   });
 

@@ -94,7 +94,6 @@ export interface ScriptProps {
   /** Automatic scoring: Gemini API key (aistudio.google.com). Never sent to browsers. */
   GEMINI_API_KEY?: string;
   /** Backup AIs when Gemini is overloaded or replies badly (Settings → Automatic scoring). */
-  MISTRAL_API_KEY?: string;
   GROQ_API_KEY?: string;
   CEREBRAS_API_KEY?: string;
   COHERE_API_KEY?: string;
@@ -106,7 +105,6 @@ export interface ScriptProps {
 /** Keys that the admin may set from the website (Settings → Automatic scoring). */
 export type SecretName =
   | 'GEMINI_API_KEY'
-  | 'MISTRAL_API_KEY'
   | 'GROQ_API_KEY'
   | 'CEREBRAS_API_KEY'
   | 'COHERE_API_KEY'
