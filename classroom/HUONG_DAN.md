@@ -302,3 +302,14 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 - Trang Bài nộp có nút **Cập nhật & chấm ngay**: lấy bài nộp mới từ Classroom rồi chấm luôn, không chờ khung giờ chấm.
 - Khi đang lọc một bài tập, nút đổi thành **Chấm ngay bài tập này**: chỉ chấm bài tập đó, kể cả Form của HS đã làm mà
   chưa bấm "Nộp" trên Classroom. Bài Writing được chuyển lên web Writing để chấm như thường lệ.
+
+## 16. Cập nhật 03/12: Writing rõ trạng thái AI, tự thử lại, 4 AI dự phòng
+
+- Trang Bài nộp ghi rõ bài Writing đang ở bước nào: **AI đang chấm**, **AI đã chấm · chờ thầy xem** (chỉ còn chờ thầy
+  duyệt ở trang Chấm Writing, hoặc tự gửi sau 12 giờ), **AI lỗi · sẽ thử lại**.
+- AI chấm lỗi (quá tải, hết lượt, trả lời sai định dạng): web Writing tự thử lại sau 20 phút, tối đa 3 lần liền.
+  Nút **Chấm ngay bài tập này** nhờ AI chấm lại ngay các bài lỗi của bài tập đó.
+- **AI dự phòng** (web Writing → Cài đặt → Chấm tự động): khi Gemini không chấm được, lần lượt Mistral, Groq, Cerebras,
+  OpenRouter chấm thay (AI nào chưa có khoá thì bỏ qua). Bản nháp vẫn chờ thầy duyệt; cảnh báo trên trang chấm ghi
+  AI nào đã chấm. Chỉ Mistral đọc được ảnh biểu đồ Task 1. Bài do AI dự phòng chấm không tính vào thống kê "Gemini lệch
+  bao nhiêu so với thầy".

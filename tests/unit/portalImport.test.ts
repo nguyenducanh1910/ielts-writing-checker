@@ -1,3 +1,5 @@
+import { createCtx } from '../../apps-script/src/context';
+import { runHourlyJob } from '../../apps-script/src/triggers';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers';
 
@@ -383,6 +385,72 @@ describe('status of imported essays for the class system', () => {
       ok: false,
       error: { code: 'forbidden' },
     });
+  });
+});
+
+describe('Gemini state and retry for the class system ("Chấm ngay", 03/12)', () => {
+  it('reports where the AI is, retries a failed job after 20 minutes, 3 times at most', () => {
+    const { app, base } = setup();
+    const id = app.call(
+      'portal.essays.import',
+      base({ submissionId: 'cr-AI#Writing Task 2-1' }),
+    ).essayId;
+    const status = () =>
+      app.call('portal.essays.status', { secret: SECRET, ids: [id] }).essays[0].ai;
+    expect(status()).toBe('');
+    app.svc.props.GEMINI_API_KEY = 'AIzaTestKey_0123456789abcdef';
+    const ctx = createCtx(app.svc);
+    const fail = (error = 'Gemini trả lời sai định dạng 3 lần (x). Thầy bấm lại sau ít phút.') => {
+      const c = createCtx(app.svc);
+      c.db.insert('AiJobs', {
+        id: app.svc.uuid(),
+        essay_id: id,
+        status: 'failed',
+        step: '',
+        error,
+        warnings: '',
+        usage_json: '',
+        created_at: c.nowIso,
+        updated_at: c.nowIso,
+      });
+      app.svc.advance(1000);
+    };
+    fail();
+    expect(status()).toBe('failed');
+    // Too soon: not yet
+    expect(runHourlyJob(app.svc).aiRetried).toBe(0);
+    app.svc.advance(25 * 60000);
+    expect(runHourlyJob(app.svc).aiRetried).toBe(1);
+    expect(status()).toBe('running');
+    expect(runHourlyJob(app.svc).aiRetried).toBe(0); // already queued
+    // It failed 3 times in a row: waits for the teacher, unless "Chấm ngay" asks again
+    const jobsOf = () => createCtx(app.svc).db.find('AiJobs', (j) => j.essay_id === id);
+    createCtx(app.svc).db.update('AiJobs', (j) => j.essay_id === id && j.status === 'queued', {
+      status: 'failed',
+      error: 'Gemini: máy chủ đang quá tải',
+    });
+    fail();
+    app.svc.advance(25 * 60000);
+    expect(runHourlyJob(app.svc).aiRetried).toBe(0);
+    expect(app.call('portal.ai.retry', { secret: SECRET, ids: [id] })).toEqual({ queued: 1 });
+    expect(jobsOf().filter((j) => j.status === 'queued')).toHaveLength(1);
+    expect(app.raw('portal.ai.retry', { secret: 'nope', ids: [id] }).ok).toBe(false);
+    // A failure that trying again cannot fix is left alone
+    createCtx(app.svc).db.update('AiJobs', (j) => j.essay_id === id && j.status === 'queued', {
+      status: 'failed',
+      error: 'Bài này đã gửi điểm cho học viên: không chấm tự động lại.',
+    });
+    expect(app.call('portal.ai.retry', { secret: SECRET, ids: [id] })).toEqual({ queued: 0 });
+    // An AI draft: "done", waiting for the teacher
+    ctx.db.insert('Drafts', {
+      id: app.svc.uuid(),
+      essay_id: id,
+      kind: 'ai',
+      raw_text: '',
+      parsed_json: '{}',
+      created_at: ctx.nowIso,
+    });
+    expect(status()).toBe('done');
   });
 });
 

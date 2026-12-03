@@ -110,6 +110,84 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     expect(res.reconciled.generalComment).toBe('reconciled');
   });
 
+  it('backup AIs score in turn when Gemini is overloaded (Mistral, Groq…), and say so', () => {
+    const { app, admin, essayId } = prepare();
+    // Keys and models are saved from Settings and never shown again
+    const s = app.call(
+      'admin.ai.saveSettings',
+      {
+        geminiKey: KEY,
+        key_mistral: 'mistral_key_0123456789ab',
+        key_groq: 'gsk_0123456789abcdefgh',
+      },
+      admin,
+    );
+    expect(s.backups.map((b: any) => [b.id, b.hasKey])).toEqual([
+      ['mistral', true],
+      ['groq', true],
+      ['cerebras', false],
+      ['openrouter', false],
+    ]);
+    expect(JSON.stringify(s)).not.toContain('mistral_key_0123456789ab');
+    const asked: string[] = [];
+    const openAi = (json: unknown) => ({
+      status: 200,
+      text: JSON.stringify({
+        choices: [{ message: { content: JSON.stringify(json) } }],
+        usage: { prompt_tokens: 900, completion_tokens: 300 },
+      }),
+    });
+    app.svc.http.handler = (r) => {
+      const host = new URL(r.url).host;
+      asked.push(host);
+      if (host.includes('googleapis'))
+        return { status: 503, text: '{"error":{"message":"high demand"}}' };
+      if (host.includes('mistral')) return { status: 429, text: '{"error":{"message":"rate"}}' };
+      // Groq: a cut reply first, then the resent JSON
+      const body = JSON.parse(r.body);
+      expect(body.response_format).toEqual({ type: 'json_object' });
+      expect(r.headers.Authorization).toBe('Bearer gsk_0123456789abcdefgh');
+      return body.messages.length > 2
+        ? openAi(result({ task: 6, coherence: 6, lexical: 6.5, grammar: 6 }, 'groq'))
+        : {
+            status: 200,
+            text: JSON.stringify({ choices: [{ message: { content: '{"scores": {' } }] }),
+          };
+    };
+    const res = app.call('admin.ai.score', { essayId }, admin);
+    expect(asked.some((h) => h.includes('mistral'))).toBe(true);
+    expect(res.aiDraft.generalComment).toBe('groq');
+    expect(res.gemini.model).toBe('Groq · openai/gpt-oss-120b');
+    expect(res.warnings.join(' ')).toMatch(/AI dự phòng Groq/);
+    // Not counted as Gemini's own score (bias statistics), job step names the backup
+    const job = app.db().findOne('AiJobs', (j) => j.essay_id === essayId && j.status === 'done');
+    expect(job?.step).toBe('backup:groq');
+    // Nothing works: the error names the backups too
+    app.svc.http.handler = () => ({ status: 503, text: '{"error":{"message":"down"}}' });
+    const fail = app.raw('admin.ai.score', { essayId }, admin);
+    expect(fail.ok).toBe(false);
+    expect(JSON.stringify(fail)).toContain('AI dự phòng cũng lỗi');
+    // The connection test covers the backups
+    app.svc.http.handler = (r) =>
+      r.url.includes('googleapis') ? gemini({ ok: true }) : openAi({ ok: true });
+    const t = app.call('admin.ai.test', {}, admin);
+    expect(t.backups.map((b: any) => [b.name, b.ok])).toEqual([
+      ['Mistral', true],
+      ['Groq', true],
+    ]);
+    // A model name can be changed, and cleared back to the default
+    expect(
+      app.call('admin.ai.saveSettings', { model_groq: 'llama-3.3-70b-versatile' }, admin).backups[1]
+        .model,
+    ).toBe('llama-3.3-70b-versatile');
+    expect(app.call('admin.ai.saveSettings', { model_groq: '' }, admin).backups[1].model).toBe(
+      'openai/gpt-oss-120b',
+    );
+    expect(
+      app.call('admin.ai.saveSettings', { clear_mistral: true }, admin).backups[0].hasKey,
+    ).toBe(false);
+  });
+
   it('explains a missing UrlFetch permission instead of a generic server error', () => {
     const { app, admin } = prepare();
     app.call('admin.ai.saveSettings', { geminiKey: KEY }, admin);

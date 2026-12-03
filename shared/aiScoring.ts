@@ -172,6 +172,128 @@ function httpFailure(tool: string, status: number, text: string): AiReply {
   return { ok: false, status, message: detail ? `${message} (${detail})` : message, retry };
 }
 
+/**
+ * AI dự phòng khi Gemini quá tải, hết lượt hay trả lời sai định dạng (03/12). Tất cả dùng API chuẩn
+ * OpenAI (chat/completions + JSON mode); khoá ở Script Properties, model đổi được trong Cài đặt.
+ * Thứ tự trong danh sách là thứ tự thử.
+ */
+export interface BackupAi {
+  id: 'mistral' | 'groq' | 'cerebras' | 'openrouter';
+  name: string;
+  url: string;
+  defaultModel: string;
+  /** Script Property holding the key. */
+  keyProp: 'MISTRAL_API_KEY' | 'GROQ_API_KEY' | 'CEREBRAS_API_KEY' | 'OPENROUTER_API_KEY';
+  /** Where the teacher gets a free key. */
+  keyUrl: string;
+  /** Reads the Task 1 chart image. */
+  vision: boolean;
+}
+
+export const BACKUP_AIS: BackupAi[] = [
+  {
+    id: 'mistral',
+    name: 'Mistral',
+    url: 'https://api.mistral.ai/v1/chat/completions',
+    defaultModel: 'mistral-medium-latest',
+    keyProp: 'MISTRAL_API_KEY',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    vision: true,
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    defaultModel: 'openai/gpt-oss-120b',
+    keyProp: 'GROQ_API_KEY',
+    keyUrl: 'https://console.groq.com/keys',
+    vision: false,
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    url: 'https://api.cerebras.ai/v1/chat/completions',
+    defaultModel: 'gpt-oss-120b',
+    keyProp: 'CEREBRAS_API_KEY',
+    keyUrl: 'https://cloud.cerebras.ai',
+    vision: false,
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    defaultModel: 'openrouter/free',
+    keyProp: 'OPENROUTER_API_KEY',
+    keyUrl: 'https://openrouter.ai/keys',
+    vision: false,
+  },
+];
+
+/** OpenAI-style request: system prompt, then the turns; the chart image only for models that read it. */
+export function openAiRequestBody(opts: {
+  model: string;
+  system: string;
+  turns: Array<{ role: 'user' | 'model'; text: string; image?: AiImage | null }>;
+  vision: boolean;
+}): string {
+  return JSON.stringify({
+    model: opts.model,
+    temperature: 0.2,
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: opts.system },
+      ...opts.turns.map((t) =>
+        t.role === 'model'
+          ? { role: 'assistant', content: t.text }
+          : t.image && opts.vision
+            ? {
+                role: 'user',
+                content: [
+                  {
+                    type: 'image_url',
+                    image_url: { url: `data:${t.image.mimeType};base64,${t.image.base64}` },
+                  },
+                  { type: 'text', text: t.text },
+                ],
+              }
+            : {
+                role: 'user',
+                content: t.image
+                  ? `${t.text}\n\n(Ảnh biểu đồ không gửi kèm được: chấm Task Achievement theo đề bài và bài viết.)`
+                  : t.text,
+              },
+      ),
+    ],
+  });
+}
+
+/** Reads a chat/completions answer (Mistral, Groq, Cerebras, OpenRouter). */
+export function readOpenAiResponse(tool: string) {
+  return (status: number, text: string): AiReply => {
+    if (status !== 200) return httpFailure(tool, status, text);
+    try {
+      const data = JSON.parse(text) as {
+        choices?: Array<{ message?: { content?: string | null } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const out = String(data.choices?.[0]?.message?.content ?? '');
+      if (!out.trim()) return { ok: false, status, message: `${tool}: không trả lời`, retry: true };
+      return {
+        ok: true,
+        text: out,
+        usage: {
+          input: data.usage?.prompt_tokens ?? 0,
+          output: data.usage?.completion_tokens ?? 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+        },
+      };
+    } catch {
+      return { ok: false, status, message: `${tool}: câu trả lời không đọc được`, retry: true };
+    }
+  };
+}
+
 export function readGeminiResponse(status: number, text: string): AiReply {
   if (status !== 200) return httpFailure('Gemini', status, text);
   try {

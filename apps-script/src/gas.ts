@@ -21,6 +21,10 @@ function scriptProps(): ScriptProps {
     PORTAL_SECRET: p.getProperty('PORTAL_SECRET') ?? undefined,
     SEED_DEMO: p.getProperty('SEED_DEMO') ?? undefined,
     GEMINI_API_KEY: p.getProperty('GEMINI_API_KEY') ?? undefined,
+    MISTRAL_API_KEY: p.getProperty('MISTRAL_API_KEY') ?? undefined,
+    GROQ_API_KEY: p.getProperty('GROQ_API_KEY') ?? undefined,
+    CEREBRAS_API_KEY: p.getProperty('CEREBRAS_API_KEY') ?? undefined,
+    OPENROUTER_API_KEY: p.getProperty('OPENROUTER_API_KEY') ?? undefined,
   };
 }
 

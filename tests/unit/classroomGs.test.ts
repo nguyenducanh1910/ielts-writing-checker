@@ -1304,11 +1304,36 @@ describe('class system code (classroom/Code.gs)', () => {
       return 'Chấm: 3 bài R/L';
     };
     gs.log_ = () => undefined;
+    gs.retryWebAi_ = () => '';
+    gs.syncWritingScores_ = () => '';
     expect(gs.__.PORTAL_TEACHER['sync.now']({ courseWorkId: '893840020590' }).message).toBe(
       'Đồng bộ Chấm: 3 bài R/L',
     );
     gs.__.PORTAL_TEACHER['sync.now']({});
     expect(calls).toEqual([{ courseWorkId: '893840020590' }, { quick: true }]);
+    // Writing goes to the web: the answer says the AI grades it there and the teacher then looks at it
+    gs.gradeAll_ = () => 'Chấm: 0 bài R/L, 0 lượt AI, 2 bài Writing gửi lên web';
+    gs.retryWebAi_ = () => 'Nhờ AI chấm lại 1 bài Writing bị lỗi.';
+    const msg = gs.__.PORTAL_TEACHER['sync.now']({ courseWorkId: '893840020590' }).message;
+    expect(msg).toContain('Nhờ AI chấm lại 1 bài Writing bị lỗi.');
+    expect(msg).toContain('chờ thầy xem ở trang Chấm Writing');
+  });
+
+  it('says where the AI is with a Writing essay waiting on the web', () => {
+    const gs = load();
+    const st = (e: object) => gs.webWaitStatus_(e);
+    expect(st({ status: 'pending', ai: 'done' })).toBe(
+      'Đã gửi lên web — AI đã chấm, chờ thầy xem ở Chấm Writing',
+    );
+    expect(st({ status: 'pending', ai: 'running' })).toBe('Đã gửi lên web — AI đang chấm');
+    expect(st({ status: 'pending', ai: 'failed' })).toBe(
+      'Đã gửi lên web — AI lỗi, hệ thống sẽ thử lại',
+    );
+    expect(st({ status: 'pending' })).toBe('Đã gửi lên web — chờ chấm'); // older web Writing
+    expect(st({ status: 'in_review', ai: 'done' })).toBe('Đã gửi lên web — thầy đang chấm');
+    // Still a Writing-on-the-web row, never mistaken for a Speaking result waiting for approval
+    for (const ai of ['done', 'running', 'failed', ''])
+      expect(gs.pGradeKind_(st({ status: 'pending', ai }), null)).toBe('web');
   });
 
   it('approves AI results still waiting for review after 24 hours', () => {

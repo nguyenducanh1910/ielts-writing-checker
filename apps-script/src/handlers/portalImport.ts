@@ -10,7 +10,7 @@
 //
 // The portal's Apps Script sends the shared secret (Script Property PORTAL_SECRET here,
 // HARPER_SECRET in the portal). Browsers never see it.
-import { AI_STUCK_HOURS, aiQueueHealth } from '../aiScoring';
+import { AI_STUCK_HOURS, aiQueueHealth, latestJobs, retryFailedAiJobs } from '../aiScoring';
 import { LIMITS, TASK_TYPES, type TaskType } from '../../../shared/constants';
 import { checkImage } from '../../../shared/image';
 import { countWords } from '../../../shared/wordCount';
@@ -265,6 +265,19 @@ function essaysStatus(ctx: Ctx, payload: unknown) {
   const scores = new Map(
     ctx.db.find('Scores', (s) => wanted.has(s.essay_id)).map((s) => [s.essay_id, s] as const),
   );
+  // Where Gemini is with each essay, so the class system can say "AI đã chấm — chờ thầy duyệt"
+  const jobs = latestJobs(ctx);
+  const drafted = new Set(
+    ctx.db
+      .find('Drafts', (d) => wanted.has(d.essay_id) && (d.kind === 'ai' || d.kind === 'reconcile'))
+      .map((d) => d.essay_id),
+  );
+  const aiState = (id: string): string => {
+    const j = jobs.get(id);
+    if (j && (j.status === 'queued' || j.status === 'running')) return 'running';
+    if (j && j.status === 'failed') return drafted.has(id) ? 'done' : 'failed';
+    return drafted.has(id) || j?.status === 'done' ? 'done' : '';
+  };
   return {
     essays: ctx.db
       .find('Essays', (e) => wanted.has(e.id))
@@ -276,6 +289,7 @@ function essaysStatus(ctx: Ctx, payload: unknown) {
           taskType: e.task_type,
           withdrawn: Boolean(e.withdrawn_at),
           sentAt: sent.get(e.id) ?? '',
+          ai: aiState(e.id),
           score: s
             ? {
                 c1: s.criterion_1,
@@ -362,7 +376,17 @@ function health(ctx: Ctx, payload: unknown) {
   return { aiStuck: aiQueueHealth(ctx), aiStuckHours: AI_STUCK_HOURS };
 }
 
+/** The class system's "Chấm ngay" button: try Gemini again now for these essays where it failed. */
+function aiRetry(ctx: Ctx, payload: unknown) {
+  const r = new Reader(payload);
+  checkSecret(ctx, r);
+  const ids = r.ids('ids', 300);
+  r.done();
+  return { queued: retryFailedAiJobs(ctx, { essayIds: ids, force: true }) };
+}
+
 export const portalImportActions: Record<string, ActionDef> = {
+  'portal.ai.retry': { write: true, handler: (ctx, p) => aiRetry(ctx, p) },
   'portal.health': { write: false, handler: (ctx, p) => health(ctx, p) },
   'portal.essays.import': { write: true, handler: (ctx, p) => importEssay(ctx, p) },
   'portal.essays.status': { write: false, handler: (ctx, p) => essaysStatus(ctx, p) },

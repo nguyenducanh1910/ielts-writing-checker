@@ -74,6 +74,16 @@ export interface AiSettings {
   sampleCount: number;
   jobsReady: boolean;
   jobs: { queued: number; running: number; done: number; failed: number };
+  /** Backup AIs tried in order when Gemini fails (older back ends omit it). */
+  backups?: Array<{
+    id: string;
+    name: string;
+    keyUrl: string;
+    hasKey: boolean;
+    model: string;
+    defaultModel: string;
+    vision: boolean;
+  }>;
 }
 
 export interface AiScoreResult {

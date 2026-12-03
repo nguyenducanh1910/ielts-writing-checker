@@ -64,6 +64,18 @@ export function gradeBadge(kind: GradeKind): HTMLElement {
   return badge(text, k);
 }
 
+/**
+ * Writing chấm trên web: nhãn theo bước của AI ("Đã gửi lên web — AI đã chấm, chờ thầy xem ở Chấm Writing"…),
+ * để thầy biết bài nào chỉ còn chờ mình duyệt.
+ */
+export function webBadge(gradeStatus: string): HTMLElement {
+  if (/AI đã chấm/.test(gradeStatus)) return badge('AI đã chấm · chờ thầy xem', 'warning');
+  if (/AI đang chấm/.test(gradeStatus)) return badge('AI đang chấm', 'info');
+  if (/AI lỗi/.test(gradeStatus)) return badge('AI lỗi · sẽ thử lại', 'danger');
+  if (/thầy đang chấm/.test(gradeStatus)) return badge('Thầy đang chấm', 'info');
+  return gradeBadge('web');
+}
+
 export function submitBadge(status: string): HTMLElement {
   if (/muộn/i.test(status)) return badge(status, 'warning');
   if (/^Đã/.test(status)) return badge(status, 'success');

@@ -40,6 +40,18 @@ export function aiSetupPage(): Node {
         calibrate.checked = data.calibrate;
         const rubric = h('textarea', { name: 'rubric', rows: '10', maxlength: '45000' });
         rubric.value = data.rubric;
+        // AI dự phòng: một ô khoá + một ô model cho mỗi AI
+        const backups = (data.backups ?? []).map((b) => {
+          const k = h('input', {
+            type: 'password',
+            name: `key_${b.id}`,
+            autocomplete: 'off',
+            placeholder: b.hasKey ? 'Đã lưu — để trống nếu không đổi' : 'Dán khoá vào đây',
+          });
+          const m = h('input', { type: 'text', name: `model_${b.id}`, value: b.model });
+          const clear = h('input', { type: 'checkbox', name: `clear_${b.id}` });
+          return { b, k, m, clear };
+        });
         const status = h('div', { 'aria-live': 'polite' });
         const save = h('button', { type: 'button', class: 'btn btn-primary' }, 'Lưu cài đặt');
         save.addEventListener('click', () =>
@@ -54,6 +66,16 @@ export function aiSetupPage(): Node {
                 calibrate: calibrate.checked,
                 autoSendHours: Math.max(0, Math.round(Number(autoSend.value) || 0)),
                 rubric: rubric.value,
+                ...Object.fromEntries(
+                  backups.flatMap(({ b, k, m, clear }) => {
+                    const kt = k.value.replace(/\s+/g, '');
+                    return [
+                      ...(kt ? [[`key_${b.id}`, kt]] : []),
+                      ...(clear.checked ? [[`clear_${b.id}`, true]] : []),
+                      [`model_${b.id}`, m.value.trim() === b.defaultModel ? '' : m.value.trim()],
+                    ];
+                  }),
+                ),
               });
               key.value = '';
               reload();
@@ -66,10 +88,16 @@ export function aiSetupPage(): Node {
         test.addEventListener('click', () =>
           busy(test, 'Đang kiểm tra…', async () => {
             try {
-              const r = await api<{ gemini: { ok: boolean; message: string } }>('admin.ai.test');
+              const r = await api<{
+                gemini: { ok: boolean; message: string };
+                backups?: Array<{ name: string; ok: boolean; message: string }>;
+              }>('admin.ai.test');
               replace(
                 status,
                 notice(r.gemini.ok ? 'success' : 'error', `Gemini: ${r.gemini.message}`),
+                ...(r.backups ?? []).map((x) =>
+                  notice(x.ok ? 'success' : 'error', `${x.name}: ${x.message}`),
+                ),
               );
             } catch (err) {
               replace(status, errorBox(err));
@@ -134,6 +162,45 @@ export function aiSetupPage(): Node {
               control: model,
               hint: 'Mặc định gemini-flash-latest (miễn phí, giống hệ thống Lớp học). Có thể thử gemini-pro-latest nếu khoá còn lượt miễn phí cho Pro. Khi model quá tải hoặc hết lượt, hệ thống tự thử gemini-flash-lite-latest.',
             }),
+            backups.length
+              ? h(
+                  'fieldset',
+                  { class: 'card' },
+                  h(
+                    'legend',
+                    null,
+                    'AI dự phòng (khi Gemini quá tải, hết lượt hoặc trả lời sai định dạng)',
+                  ),
+                  h(
+                    'p',
+                    { class: 'muted' },
+                    'Gemini chấm trước. Khi Gemini không chấm được, các AI dưới đây lần lượt chấm thay, theo thứ tự từ trên xuống. AI nào chưa có khoá thì bỏ qua. Bản nháp vẫn chờ thầy duyệt như thường; cảnh báo trên trang chấm ghi rõ AI nào đã chấm. Khoá tạo miễn phí ở đường link bên cạnh, chỉ lưu trong Apps Script.',
+                  ),
+                  ...backups.map(({ b, k, m, clear }, i) =>
+                    h(
+                      'div',
+                      { class: 'backup-ai' },
+                      field({
+                        label: `${i + 2}. ${b.name} — khoá ${b.hasKey ? 'đã lưu ✓' : 'chưa có'}`,
+                        control: k,
+                        hint:
+                          `Lấy khoá miễn phí: ${b.keyUrl}` +
+                          (b.vision
+                            ? ' · đọc được ảnh biểu đồ Task 1'
+                            : ' · không đọc ảnh biểu đồ (chấm Task 1 theo đề và bài viết)'),
+                      }),
+                      field({
+                        label: `Model ${b.name}`,
+                        control: m,
+                        hint: `Mặc định ${b.defaultModel}.`,
+                      }),
+                      b.hasKey
+                        ? h('label', { class: 'checkbox' }, clear, ` Xoá khoá ${b.name}`)
+                        : null,
+                    ),
+                  ),
+                )
+              : null,
             field({ label: 'Số bài mẫu mỗi lần chấm (0–8)', control: samples }),
             h(
               'label',

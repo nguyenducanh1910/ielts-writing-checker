@@ -16,7 +16,7 @@ import {
   toast,
 } from '../../ui/components';
 import type { Submission, SubmissionFile, SubmissionList, SubmissionView } from './types';
-import { externalLink, gradeBadge, pageHeader, skillShort, submitBadge, viDateTime } from './ui';
+import { externalLink, gradeBadge, pageHeader, skillShort, submitBadge, viDateTime, webBadge } from './ui';
 
 const VIEWS: Array<[SubmissionView, string]> = [
   ['review', 'Chờ duyệt'],
@@ -123,8 +123,12 @@ function detail(sub: Submission, onChange: (s: Submission) => void): HTMLElement
   if (sub.gradeKind === 'web') {
     panel.append(
       notice(
-        'info',
-        'Bài Writing này được chấm trên web Writing. Điểm sẽ tự về đây sau khi bạn gửi kết quả trên web.',
+        /AI lỗi/.test(sub.gradeStatus) ? 'error' : 'info',
+        /AI đã chấm/.test(sub.gradeStatus)
+          ? 'AI đã chấm xong bản nháp. Bài chờ thầy xem và gửi ở trang Chấm Writing (hoặc tự gửi sau 12 giờ); điểm sẽ tự về đây.'
+          : /AI lỗi/.test(sub.gradeStatus)
+            ? 'AI chấm bài này bị lỗi. Hệ thống tự thử lại trong vòng 1 giờ; bấm "Chấm ngay bài tập này" để thử lại luôn.'
+            : 'Bài Writing này được chấm trên web Writing. Điểm sẽ tự về đây sau khi bạn gửi kết quả trên web.',
       ),
       h('p', null, writingScoreLink(sub.feedbackFile)),
     );
@@ -293,7 +297,7 @@ function card(sub: Submission, selected?: Set<string>, onSelect?: () => void): H
             )
           : null,
         submitBadge(s.status),
-        s.turnedInAt ? gradeBadge(s.gradeKind) : null,
+        s.turnedInAt ? (s.gradeKind === 'web' ? webBadge(s.gradeStatus) : gradeBadge(s.gradeKind)) : null,
         h(
           'span',
           { class: 'cl-muted cl-time' },

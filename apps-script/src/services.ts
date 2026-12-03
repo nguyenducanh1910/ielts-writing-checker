@@ -93,10 +93,16 @@ export interface ScriptProps {
   SEED_DEMO?: string;
   /** Automatic scoring: Gemini API key (aistudio.google.com). Never sent to browsers. */
   GEMINI_API_KEY?: string;
+  /** Backup AIs when Gemini is overloaded or replies badly (Settings → Automatic scoring). */
+  MISTRAL_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  CEREBRAS_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
 }
 
 /** Keys that the admin may set from the website (Settings → Automatic scoring). */
-export type SecretName = 'GEMINI_API_KEY';
+export type SecretName =
+  'GEMINI_API_KEY' | 'MISTRAL_API_KEY' | 'GROQ_API_KEY' | 'CEREBRAS_API_KEY' | 'OPENROUTER_API_KEY';
 
 export interface HttpRequest {
   url: string;

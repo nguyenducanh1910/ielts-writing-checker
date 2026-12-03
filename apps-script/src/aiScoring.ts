@@ -12,6 +12,8 @@
 import {
   addUsage,
   adjustmentText,
+  BACKUP_AIS,
+  type BackupAi,
   type AiImage,
   type AiReply,
   type AiUsage,
@@ -29,7 +31,9 @@ import {
   MAX_RUBRIC,
   MAX_SAMPLES_PER_PROMPT,
   NO_USAGE,
+  openAiRequestBody,
   readGeminiResponse,
+  readOpenAiResponse,
   type ScoreAdjustment,
   selectSamples,
   type ToolBias,
@@ -149,6 +153,71 @@ export function fetchFailure(err: unknown): string {
   if (/permission|quyền|authoriz|cấp phép|script\.external_request/i.test(text))
     return 'Apps Script chưa được cấp quyền kết nối ra ngoài (Gemini). Mở dự án Apps Script của web Writing, chọn hàm setup, bấm Chạy và bấm “Cho phép” khi Google hỏi quyền; sau đó triển khai lại “Phiên bản mới”.';
   return `Không gửi được yêu cầu tới Gemini: ${text.slice(0, 300)}`;
+}
+
+/** Backup AIs with a key, in order, with the model set in Settings (or the default). */
+export function backupAis(ctx: Ctx): Array<BackupAi & { model: string }> {
+  return BACKUP_AIS.filter((b) => Boolean(ctx.svc.props[b.keyProp])).map((b) => ({
+    ...b,
+    model: setting(ctx, `ai_backup_model_${b.id}`, b.defaultModel).trim() || b.defaultModel,
+  }));
+}
+
+/**
+ * Gemini could not score (overloaded, quota, bad JSON): the backup AIs try in turn, each once (with one
+ * "resend the JSON" when the reply does not parse). The first readable draft wins.
+ */
+function scoreWithBackups(
+  svc: Services,
+  backups: Array<BackupAi & { model: string }>,
+  system: string,
+  firstTurn: { role: 'user'; text: string; image: AiImage | null },
+  failures: string[],
+): { name: string; model: string; text: string; draft: ClaudeDraft; usage: AiUsage } | null {
+  for (const b of backups) {
+    const read = readOpenAiResponse(b.name);
+    const req = (turns: Parameters<typeof openAiRequestBody>[0]['turns']): HttpRequest => ({
+      url: b.url,
+      headers: { Authorization: `Bearer ${svc.props[b.keyProp] ?? ''}` },
+      body: openAiRequestBody({ model: b.model, system, turns, vision: b.vision }),
+    });
+    let reply: AiReply;
+    try {
+      reply = callOnce(svc, req([firstTurn]), read);
+    } catch (err) {
+      failures.push(`${b.name}: ${(err as Error).message}`);
+      continue;
+    }
+    if (!reply.ok) {
+      failures.push(reply.message);
+      continue;
+    }
+    let usage = reply.usage;
+    let text = reply.text;
+    let parsed = parseClaudeReply(text);
+    if (!parsed.ok) {
+      const fix = callOnce(
+        svc,
+        req([
+          firstTurn,
+          { role: 'model', text: text.slice(0, 20000) },
+          { role: 'user', text: FIX_JSON },
+        ]),
+        read,
+      );
+      if (fix.ok) {
+        usage = addUsage(usage, fix.usage);
+        const again = parseClaudeReply(fix.text);
+        if (again.ok) {
+          parsed = again;
+          text = fix.text;
+        }
+      }
+    }
+    if (parsed.ok) return { name: b.name, model: b.model, text, draft: parsed.value, usage };
+    failures.push(`${b.name}: trả lời sai định dạng (${parsed.errors[0] ?? ''})`);
+  }
+  return null;
 }
 
 // ---------- Preparing one essay ----------
@@ -304,11 +373,15 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
     model = GEMINI_FALLBACK_MODEL;
     reply = ask(model, [firstTurn]);
   }
-  if (!reply.ok) throw new ApiError('server_error', reply.message);
-  usage = addUsage(usage, reply.usage);
-  let parsed = parseClaudeReply(reply.text);
+  const backups = backupAis(ctx0);
+  if (!reply.ok && !backups.length) throw new ApiError('server_error', reply.message);
+  if (reply.ok) usage = addUsage(usage, reply.usage);
+  let parsed: ReturnType<typeof parseClaudeReply> = reply.ok
+    ? parseClaudeReply(reply.text)
+    : { ok: false, errors: [reply.message] };
+  const geminiDown = !reply.ok;
   // Invalid JSON (often a reply cut short): ask once to resend it, then try the fallback model.
-  if (!parsed.ok) {
+  if (!parsed.ok && !geminiDown && reply.ok) {
     svc.log(`Gemini JSON lỗi (${model}): ${parsed.errors.join(' ')} — ${reply.text.slice(0, 400)}`);
     const fix = ask(model, [
       firstTurn,
@@ -324,7 +397,7 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
       }
     }
   }
-  if (!parsed.ok && model !== GEMINI_FALLBACK_MODEL) {
+  if (!parsed.ok && !geminiDown && model !== GEMINI_FALLBACK_MODEL) {
     const alt = ask(GEMINI_FALLBACK_MODEL, [firstTurn]);
     if (alt.ok) {
       usage = addUsage(usage, alt.usage);
@@ -337,18 +410,38 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
       }
     }
   }
+  // Gemini could not score: the backup AIs (Mistral, Groq, Cerebras, OpenRouter) try in turn.
+  let backup = '';
   if (!parsed.ok) {
-    throw new ApiError(
-      'server_error',
-      `Gemini trả lời sai định dạng 3 lần (${parsed.errors[0] ?? ''}). Thầy bấm “Bắt đầu chấm (Gemini)” lại sau ít phút.`,
+    const why = geminiDown
+      ? (parsed.errors[0] ?? 'Gemini lỗi')
+      : `Gemini trả lời sai định dạng 3 lần (${parsed.errors[0] ?? ''})`;
+    const failures: string[] = [];
+    const b = backups.length ? scoreWithBackups(svc, backups, p.system, firstTurn, failures) : null;
+    if (!b) {
+      throw new ApiError(
+        'server_error',
+        `${why}.${failures.length ? ` AI dự phòng cũng lỗi: ${failures.join('; ')}.` : ''} Thầy bấm “Bắt đầu chấm (Gemini)” lại sau ít phút.`,
+      );
+    }
+    warnings.push(
+      `${why} — đã chấm bằng AI dự phòng ${b.name} (${b.model}); thầy xem kỹ hơn bài này.` +
+        (failures.length ? ` (${failures.join('; ')})` : ''),
     );
+    usage = addUsage(usage, b.usage);
+    parsed = { ok: true, value: b.draft };
+    reply = { ok: true, text: b.text, usage: b.usage };
+    model = `${b.name} · ${b.model}`;
+    backup = b.name;
   }
+  if (!parsed.ok) throw new ApiError('server_error', 'Không đọc được bản chấm của AI.');
+  if (!reply.ok) throw new ApiError('server_error', reply.message);
   const geminiDraft = parsed.value;
   const geminiRaw = reply.text;
   // Gemini alone: move its scores by the bias recorded for this task type (the raw scores are
   // what SourceFeedback keeps). With a Claude draft the reconcile prompt handles bias instead.
   const cal =
-    !claude && cfg.calibrate
+    !claude && cfg.calibrate && !backup
       ? calibrateScores(geminiDraft.scores, p.geminiBias)
       : { scores: geminiDraft.scores, changes: [] as ScoreAdjustment[] };
   if (cal.changes.length) {
@@ -390,9 +483,13 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
         geminiBias: p.geminiBias,
       })
     : '';
-  const r2 = claude
-    ? ask(model, [firstTurn, { role: 'model', text: geminiRaw }, { role: 'user', text: rPrompt }])
-    : null;
+  // A backup AI's draft is not reconciled with Claude's (the form then uses Claude's draft).
+  const r2 =
+    claude && !backup
+      ? ask(model, [firstTurn, { role: 'model', text: geminiRaw }, { role: 'user', text: rPrompt }])
+      : null;
+  if (claude && backup)
+    warnings.push(`Không đối chiếu bản của ${backup} với Claude — form dùng bản chấm của Claude.`);
   if (!r2) {
     // Gemini alone: nothing to reconcile.
   } else if (!r2.ok) {
@@ -421,7 +518,8 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
       );
     }
     const clip = (t: string) => (t.length < MAX_CELL ? t : t.slice(0, MAX_CELL - 100));
-    const gSource = sourceByName(ctx, 'gemini');
+    // Only Gemini's own drafts count for Gemini's bias against the teacher
+    const gSource = backup ? null : sourceByName(ctx, 'gemini');
     if (gSource) {
       const fields = {
         criterion_1: geminiDraft.scores.task,
@@ -468,7 +566,7 @@ export function scoreEssayWithAi(svc: Services, essayId: string, jobId = ''): Ai
     if (jobsReady(svc)) {
       const row = {
         status: 'done',
-        step: reconciled ? 'reconciled' : 'gemini',
+        step: reconciled ? 'reconciled' : backup ? `backup:${backup.toLowerCase()}` : 'gemini',
         error: '',
         warnings: warnings.join('\n'),
         usage_json: JSON.stringify(usage),
@@ -616,6 +714,64 @@ export function aiQueueHealth(ctx: Ctx): { stuck: number; oldestHours: number } 
   return { stuck: ages.length, oldestHours: Math.floor(Math.max(0, ...ages)) };
 }
 
+/** A failed Gemini job is tried again after this long (overload, quota and bad-JSON replies pass). */
+export const AI_RETRY_AFTER_MS = 20 * 60000;
+/** Failures in a row before an essay waits for the teacher (button "Bắt đầu chấm (Gemini)"). */
+export const AI_RETRY_MAX = 3;
+/** Failures that trying again cannot fix. */
+const FINAL_FAILURE = /đã gửi điểm|đã gỡ|chưa nộp|Không tìm thấy/i;
+
+/**
+ * Hourly, and from the classroom "Chấm ngay" button: queue Gemini again for essays still waiting whose
+ * last job failed for a passing reason (03/12: two essays stayed without an AI draft after
+ * "Gemini trả lời sai định dạng 3 lần"; before, they were retried only 6 hours after the automatic send time).
+ * `essayIds` limits it to some essays; `force` skips the waiting time.
+ */
+export function retryFailedAiJobs(
+  ctx: Ctx,
+  opts: { essayIds?: string[]; force?: boolean } = {},
+): number {
+  if (!jobsReady(ctx.svc) || !aiConfig(ctx).hasGeminiKey) return 0;
+  const only = opts.essayIds ? new Set(opts.essayIds) : null;
+  const byEssay = new Map<
+    string,
+    Array<{ status: string; error: string; created_at: string; updated_at: string }>
+  >();
+  for (const j of ctx.db.all('AiJobs')) {
+    if (only && !only.has(j.essay_id)) continue;
+    const list = byEssay.get(j.essay_id) ?? [];
+    list.push(j);
+    byEssay.set(j.essay_id, list);
+  }
+  const now = ctx.now.getTime();
+  let queued = 0;
+  for (const [essayId, jobs] of byEssay) {
+    jobs.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const last = jobs[jobs.length - 1]!;
+    if (last.status !== 'failed' || FINAL_FAILURE.test(last.error)) continue;
+    if (!opts.force && now - Date.parse(last.updated_at) < AI_RETRY_AFTER_MS) continue;
+    let inARow = 0;
+    for (let i = jobs.length - 1; i >= 0 && jobs[i]!.status === 'failed'; i--) inARow++;
+    if (inARow >= AI_RETRY_MAX && !opts.force) continue;
+    const e = ctx.db.byId('Essays', essayId);
+    if (!e || e.withdrawn_at || (e.status !== 'pending' && e.status !== 'in_review')) continue;
+    ctx.db.insert('AiJobs', {
+      id: ctx.svc.uuid(),
+      essay_id: essayId,
+      status: 'queued',
+      step: '',
+      error: '',
+      warnings: '',
+      usage_json: '',
+      created_at: ctx.nowIso,
+      updated_at: ctx.nowIso,
+    });
+    queued++;
+  }
+  if (queued) ctx.svc.jobs.runSoon('aiJob');
+  return queued;
+}
+
 /** Time-driven: score queued essays one by one; schedules itself again if some are left. */
 export function runAiJobs(svc: Services) {
   const start = Date.now();
@@ -692,6 +848,16 @@ function settingsView(ctx: Ctx) {
     sampleCount: activeSampleIds(ctx).size,
     jobsReady: jobsReady(ctx.svc),
     jobs: counts,
+    // Backup AIs, in the order they are tried when Gemini fails. Keys are never sent to the browser.
+    backups: BACKUP_AIS.map((b) => ({
+      id: b.id,
+      name: b.name,
+      keyUrl: b.keyUrl,
+      hasKey: Boolean(ctx.svc.props[b.keyProp]),
+      model: setting(ctx, `ai_backup_model_${b.id}`, '') || b.defaultModel,
+      defaultModel: b.defaultModel,
+      vision: b.vision,
+    })),
   };
 }
 
@@ -767,6 +933,7 @@ export function weeklyAiReport(ctx: Ctx): 'sent' | 'skipped' {
 }
 
 const MODEL_RE = /^[a-z0-9][a-z0-9.\-_]{2,60}$/;
+const BACKUP_MODEL_RE = /^[\w][\w.\-/:]{1,79}$/;
 
 function saveSettings(ctx: Ctx, payload: unknown) {
   const r = new Reader(payload);
@@ -788,7 +955,28 @@ function saveSettings(ctx: Ctx, payload: unknown) {
     );
   if (geminiModel && !MODEL_RE.test(geminiModel))
     r.addError('geminiModel', 'Tên model không hợp lệ (ví dụ: gemini-flash-latest)');
+  // Backup AIs: key_<id> (new key), clear_<id> (remove it), model_<id> (empty: the default model)
+  const backupEdits = BACKUP_AIS.map((b) => {
+    const key = r.str(`key_${b.id}`, { max: 400, optional: true }).replace(/\s+/g, '');
+    const clear = r.has(`clear_${b.id}`) ? r.bool(`clear_${b.id}`) : false;
+    const model = r.str(`model_${b.id}`, { max: 80, optional: true });
+    if (key && !/^[\w.:-]{16,300}$/.test(key))
+      r.addError(
+        `key_${b.id}`,
+        `Khoá ${b.name} không đúng dạng — chép lại đúng khoá từ ${b.keyUrl}`,
+      );
+    if (model && !BACKUP_MODEL_RE.test(model))
+      r.addError(`model_${b.id}`, `Tên model ${b.name} không hợp lệ (ví dụ: ${b.defaultModel})`);
+    // Sent empty: back to the default model
+    const hasModel = typeof payload === 'object' && payload !== null && `model_${b.id}` in payload;
+    return { b, key, clear, model, hasModel };
+  });
   r.done();
+  for (const e of backupEdits) {
+    if (e.key) ctx.svc.setSecret(e.b.keyProp, e.key);
+    else if (e.clear) ctx.svc.setSecret(e.b.keyProp, '');
+    if (e.hasModel) putSetting(ctx, `ai_backup_model_${e.b.id}`, e.model);
+  }
   if (geminiKey) ctx.svc.setSecret('GEMINI_API_KEY', geminiKey);
   else if (clearGemini) ctx.svc.setSecret('GEMINI_API_KEY', '');
   if (r.has('geminiModel')) putSetting(ctx, 'ai_gemini_model', geminiModel);
@@ -804,7 +992,11 @@ function saveSettings(ctx: Ctx, payload: unknown) {
 /** A tiny request to Gemini, to check the key and the model name. */
 function testConnection(ctx: Ctx) {
   const cfg = aiConfig(ctx);
-  if (!cfg.hasGeminiKey) return { gemini: { ok: false, message: 'Chưa nhập khoá Gemini API' } };
+  if (!cfg.hasGeminiKey)
+    return {
+      gemini: { ok: false, message: 'Chưa nhập khoá Gemini API' },
+      backups: testBackups(ctx),
+    };
   let res: { status: number; text: string };
   try {
     [res] = ctx.svc.http.fetchAll([
@@ -823,7 +1015,34 @@ function testConnection(ctx: Ctx) {
     gemini: x.ok
       ? { ok: true, message: `Kết nối được (${cfg.geminiModel})` }
       : { ok: false, message: x.message },
+    backups: testBackups(ctx),
   };
+}
+
+/** One tiny request to each backup AI that has a key. */
+function testBackups(ctx: Ctx): Array<{ id: string; name: string; ok: boolean; message: string }> {
+  return backupAis(ctx).map((b) => {
+    try {
+      const [res] = ctx.svc.http.fetchAll([
+        {
+          url: b.url,
+          headers: { Authorization: `Bearer ${ctx.svc.props[b.keyProp] ?? ''}` },
+          body: openAiRequestBody({
+            model: b.model,
+            system: 'Reply with a JSON object.',
+            turns: [{ role: 'user', text: 'Reply with {"ok": true}.' }],
+            vision: false,
+          }),
+        },
+      ]);
+      const x = readOpenAiResponse(b.name)(res!.status, res!.text);
+      return x.ok
+        ? { id: b.id, name: b.name, ok: true, message: `Kết nối được (${b.model})` }
+        : { id: b.id, name: b.name, ok: false, message: x.message };
+    } catch (err) {
+      return { id: b.id, name: b.name, ok: false, message: fetchFailure(err) };
+    }
+  });
 }
 
 function scoreOne(ctx: Ctx, payload: unknown) {

@@ -5,7 +5,7 @@
 import { createCtx, type Ctx } from './context';
 import { clearDashboardCache } from './dashboardCache';
 import { processEmailQueue, sendEmail } from './email';
-import { weeklyAiReport } from './aiScoring';
+import { retryFailedAiJobs, weeklyAiReport } from './aiScoring';
 import { autoSendOverdue } from './autoSend';
 import { jobFromEvent, rewriteJob } from './emailJobs';
 import { finalizeSubmission } from './handlers/essays';
@@ -103,6 +103,12 @@ export function runDailyJob(svc: Services) {
 export function runHourlyJob(svc: Services) {
   return withLock(svc, (ctx) => {
     const auto = autoSubmitExpired(ctx);
+    let aiRetried: number | string;
+    try {
+      aiRetried = retryFailedAiJobs(ctx);
+    } catch (err) {
+      aiRetried = `failed: ${(err as Error).message}`;
+    }
     let autoSent: ReturnType<typeof autoSendOverdue> | string;
     try {
       autoSent = autoSendOverdue(ctx);
@@ -112,6 +118,7 @@ export function runHourlyJob(svc: Services) {
     const queue = processEmailQueue(ctx, (e) => jobFromEvent(ctx, e));
     return {
       autoSubmitted: auto.submitted,
+      aiRetried,
       autoSent,
       emailsSent: queue.sent,
       emailsFailed: queue.failed,

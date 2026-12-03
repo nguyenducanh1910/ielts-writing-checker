@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.4';
+const CLASSROOM_VERSION = '2026-12-03.5';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -613,8 +613,15 @@ function syncNow_(p) {
     TABLE_MEMO_ = {};
     const a = syncAll_({ activeOnly: true });
     const b = cwId ? gradeAll_({ courseWorkId: cwId }) : gradeAll_({ quick: true });
-    log_(cwId ? 'Chấm ngay' : 'Cập nhật ngay', a + ' | ' + b);
-    return { message: a + ' ' + b };
+    // Writing chấm trên web: AI lỗi thì nhờ chấm lại ngay, rồi lấy trạng thái mới (AI đang chấm / đã chấm, chờ thầy xem)
+    const rw = cwId ? safeStep_('AI chấm lại Writing', () => retryWebAi_(cwId)) : '';
+    TABLE_MEMO_ = {};
+    const w = safeStep_('Điểm web Writing', syncWritingScores_);
+    log_(cwId ? 'Chấm ngay' : 'Cập nhật ngay', [a, b, rw, w].filter(String).join(' | '));
+    const web = /bài Writing gửi lên web/.test(b) || rw
+      ? ' Bài Writing: AI trên web chấm trong 1–3 phút, sau đó chờ thầy xem ở trang Chấm Writing (hoặc tự gửi sau 12 giờ).'
+      : '';
+    return { message: [a, b, rw].filter(String).join(' ') + web };
   } finally {
     lock.releaseLock();
   }
@@ -3214,6 +3221,33 @@ function tagWritingEssays_() {
   return added || updated ? 'Web Writing: gắn lớp/bài tập cho ' + (added + updated) + ' bài' : '';
 }
 
+/**
+ * Trạng thái bài Writing đang chờ trên web, theo bước của AI (web Writing bản mới có e.ai):
+ * AI chấm xong bản nháp thì chỉ còn chờ thầy duyệt ở trang Chấm Writing (hoặc tự gửi sau 12 giờ).
+ * Giữ đầu "Đã gửi lên web" (pGradeKind_, syncWritingScores_ dò theo đó) và tránh cụm "chờ duyệt" (là bài Speaking).
+ */
+function webWaitStatus_(e) {
+  if (e.status === 'in_review') return 'Đã gửi lên web — thầy đang chấm';
+  if (e.ai === 'done') return 'Đã gửi lên web — AI đã chấm, chờ thầy xem ở Chấm Writing';
+  if (e.ai === 'running') return 'Đã gửi lên web — AI đang chấm';
+  if (e.ai === 'failed') return 'Đã gửi lên web — AI lỗi, hệ thống sẽ thử lại';
+  return 'Đã gửi lên web — chờ chấm';
+}
+
+/** Nút "Chấm ngay" 1 bài tập: nhờ web Writing cho Gemini chấm lại ngay các bài Writing của bài tập đó bị lỗi. */
+function retryWebAi_(cwId) {
+  const conn = writingConn_();
+  if (!conn) return '';
+  const ids = readTable_(SH.SUB, SUB_HEADERS).rows
+    .filter(r => String(r[S['CourseWork ID']]) === cwId && /^Đã gửi lên web/.test(String(r[S['Trạng thái chấm']])))
+    .map(r => (String(r[S['File nhận xét']] || '').match(/score\/([\w-]+)/) || [])[1]).filter(Boolean);
+  if (!ids.length) return '';
+  try {
+    const q = callWritingApi_(conn, 'portal.ai.retry', { ids: ids.slice(0, 300) }).queued || 0;
+    return q ? 'Nhờ AI chấm lại ' + q + ' bài Writing bị lỗi.' : '';
+  } catch (e) { return ''; } // web Writing bản cũ chưa có thao tác này
+}
+
 function syncWritingScores_() {
   const conn = writingConn_();
   if (!conn) return '';
@@ -3233,7 +3267,7 @@ function syncWritingScores_() {
     for (let k = 0; k < ids.length; k += 300) {
       const data = callWritingApi_(conn, 'portal.essays.status', { ids: ids.slice(k, k + 300) });
       (data.essays || []).forEach(e => {
-        essays[e.id] = { id: e.id, status: e.status, task_type: e.taskType, withdrawn_at: e.withdrawn ? 'yes' : '' };
+        essays[e.id] = { id: e.id, status: e.status, task_type: e.taskType, withdrawn_at: e.withdrawn ? 'yes' : '', ai: e.ai || '' };
         if (e.score) scores[e.id] = { criterion_1: e.score.c1, criterion_2: e.score.c2, criterion_3: e.score.c3, criterion_4: e.score.c4, overall: e.score.overall, general_comment: e.score.comment };
         if (e.sentAt) sentAt[e.id] = e.sentAt;
       });
@@ -3265,7 +3299,7 @@ function syncWritingScores_() {
       return;
     }
     if (e.status !== 'scored' || !scores[id]) {
-      const st = e.status === 'in_review' ? 'Đã gửi lên web — đang chấm' : 'Đã gửi lên web — chờ chấm';
+      const st = webWaitStatus_(e);
       if (r[S['Trạng thái chấm']] !== st) t.sh.getRange(i + 2, S['Trạng thái chấm'] + 1).setValue(st);
       return;
     }
