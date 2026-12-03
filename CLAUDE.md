@@ -83,7 +83,8 @@ Listening / Writing / Speaking (ghi âm mẫu của bài RS phải có chữ Spe
 tổng) · Tải form nhận xét Word/PDF ở màn xem trước · Tự gửi Writing sau 12h (trước là 24h) · Gemini chấm bài cũ
 trước · `2026-12-01.3` theo dõi lượt chạy + chấm theo khung giờ · `2026-12-03.1` ô "Writing chờ duyệt" (bài luyện từng phần)
 tách khỏi "Speaking chờ duyệt", lọc theo kỹ năng ở trang Bài nộp · `2026-12-03.2` nhận dòng mốc "WRITING TASK n –
-Answer", bỏ dòng "Number of words" khỏi bài làm.
+Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "Chấm ngay" ở trang Bài nộp (`sync.now` với
+`courseWorkId` chỉ chấm 1 bài tập).
 
 ## Việc còn mở
 

@@ -436,6 +436,28 @@ export function submissionsPage(ctx: RouteContext): Node {
               }
             }),
         );
+        // Chấm ngay, không chờ khung giờ chấm: đang lọc 1 bài tập thì chỉ chấm bài tập đó
+        const gradeNow = h(
+          'button',
+          { type: 'button', class: 'btn' },
+          filters.courseWorkId ? 'Chấm ngay bài tập này' : 'Cập nhật & chấm ngay',
+        );
+        gradeNow.addEventListener(
+          'click',
+          () =>
+            void busy(gradeNow, 'Đang chấm…', async () => {
+              try {
+                const r = await classroom<{ message: string; busy?: boolean }>(
+                  'sync.now',
+                  filters.courseWorkId ? { courseWorkId: filters.courseWorkId } : {},
+                );
+                toast(r.message, r.busy ? 'error' : undefined);
+                if (!r.busy) reload();
+              } catch (err) {
+                toast(err instanceof Error ? err.message : 'Lỗi', 'error');
+              }
+            }),
+        );
         const classSel = selectEl(
           'courseId',
           data.classes.map((c) => ({ value: c.id, label: c.name })),
@@ -482,6 +504,7 @@ export function submissionsPage(ctx: RouteContext): Node {
           pageHeader(
             'Bài nộp',
             'Duyệt Speaking và Writing, xử lý bài cần kiểm tra tay, xem ai chưa nộp.',
+            gradeNow,
             sendAll,
           ),
           h(

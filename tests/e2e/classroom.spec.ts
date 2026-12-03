@@ -128,6 +128,19 @@ test('teacher approves several Speaking results at once', async ({ page }) => {
   await expect(first.getByText(/Your response \(transcript\)/)).toBeVisible();
 });
 
+test('teacher grades one assignment now from the submissions page', async ({ page }) => {
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
+  await page.goto('#/lop/bai-nop?view=all');
+  await expect(page.getByRole('button', { name: 'Cập nhật & chấm ngay' })).toBeVisible();
+  const cw = page.getByLabel('Bài tập');
+  await cw.selectOption({ index: 1 });
+  const btn = page.getByRole('button', { name: 'Chấm ngay bài tập này' });
+  await expect(btn).toBeVisible();
+  await btn.click();
+  await expect(page.getByText(/Chấm: 2 bài R\/L/)).toBeVisible();
+});
+
 test('teacher sees one student’s progress; the student reviews wrong answers', async ({ page }) => {
   await page.goto(await loginLink(page, 'admin@example.com'));
   await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();

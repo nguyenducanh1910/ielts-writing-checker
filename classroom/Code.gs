@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-03.3';
+const CLASSROOM_VERSION = '2026-12-03.4';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -600,14 +600,20 @@ function quickSyncJob_() {
   }
 }
 
-/** Nút "Cập nhật ngay" trên web giáo viên. */
-function syncNow_() {
+/**
+ * Nút "Cập nhật bài nộp ngay" (Tổng quan) và "Chấm ngay" (trang Bài nộp) trên web giáo viên: lấy bài nộp rồi chấm
+ * luôn, không chờ khung giờ chấm. Có courseWorkId (đang lọc 1 bài tập): chỉ chấm bài tập đó, dò cả Form của HS
+ * đã làm mà chưa bấm "Nộp" trên Classroom.
+ */
+function syncNow_(p) {
+  const cwId = String((p && p.courseWorkId) || '');
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) return { message: 'Hệ thống đang cập nhật — thử lại sau 1 phút.', busy: true };
   try {
+    TABLE_MEMO_ = {};
     const a = syncAll_({ activeOnly: true });
-    const b = gradeAll_({ quick: true });
-    log_('Cập nhật ngay', a + ' | ' + b);
+    const b = cwId ? gradeAll_({ courseWorkId: cwId }) : gradeAll_({ quick: true });
+    log_(cwId ? 'Chấm ngay' : 'Cập nhật ngay', a + ' | ' + b);
     return { message: a + ' ' + b };
   } finally {
     lock.releaseLock();
@@ -1380,6 +1386,7 @@ function gradeAll_(opts) {
     // Bài chấm bằng AI tốn thời gian và lượt gọi: ghi ngay các dòng đang chờ để không mất nếu lượt chạy bị ngắt
     if (Object.keys(subT.gradeBuf).length >= 25) flushGrades_(subT);
     const r = subT.rows[i];
+    if (opts.courseWorkId && String(r[S['CourseWork ID']]) !== String(opts.courseWorkId)) continue; // nút "Chấm ngay" 1 bài tập
     const cw = cwById[String(r[S['CourseWork ID']])];
     if (!cw || cw[C['Chấm tự động']] !== true) continue;
 
@@ -6464,7 +6471,7 @@ function portalJson_(data) {
 
 const PORTAL_TEACHER = {
   'writing.scoresNow': () => writingScoresNow_(),
-  'sync.now': () => syncNow_(),
+  'sync.now': p => syncNow_(p),
   'overview': p => portalOverview_(p),
   'submissions.list': p => portalSubmissions_(p),
   'submissions.update': p => portalLocked_(() => portalUpdateSubmission_(p)),

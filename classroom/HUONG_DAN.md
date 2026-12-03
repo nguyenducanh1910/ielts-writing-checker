@@ -296,3 +296,9 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
   việc điền file phạt sang lượt sau, thay vì để Google dừng ở mốc 6 phút. Nhật ký ghi "Gần hết 6 phút: để … sang
   lượt sau".
 - Lượt kế tiếp (kể cả lượt đêm 3h–5h) làm bù và ghi "Chạy bù việc lượt trước để lại".
+
+## 15. Cập nhật 03/12: nút "Chấm ngay" ở trang Bài nộp
+
+- Trang Bài nộp có nút **Cập nhật & chấm ngay**: lấy bài nộp mới từ Classroom rồi chấm luôn, không chờ khung giờ chấm.
+- Khi đang lọc một bài tập, nút đổi thành **Chấm ngay bài tập này**: chỉ chấm bài tập đó, kể cả Form của HS đã làm mà
+  chưa bấm "Nộp" trên Classroom. Bài Writing được chuyển lên web Writing để chấm như thường lệ.

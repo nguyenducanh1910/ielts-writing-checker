@@ -40,7 +40,7 @@ function load(globals: Sandbox = {}): Sandbox {
   // Top-level `const`/`let` are not properties of the sandbox: expose what the tests use.
   vm.runInContext(
     `${SOURCE}
-;this.AiEmptyErrorForTest = AiEmptyError; this.__ = { STATUS, CLASSROOM_VERSION, QUICK_SYNC_MINUTES, RUNTIME_WARN_MIN, S, C, SH,
+;this.AiEmptyErrorForTest = AiEmptyError; this.__ = { STATUS, CLASSROOM_VERSION, QUICK_SYNC_MINUTES, RUNTIME_WARN_MIN, S, C, SH, PORTAL_TEACHER,
   setProvider: (p) => { AI_PROVIDER_ = p; }, provider: () => AI_PROVIDER_ };`,
     ctx,
   );
@@ -1291,6 +1291,24 @@ describe('class system code (classroom/Code.gs)', () => {
     gs.hourlyJob_();
     expect(done).toEqual(['rl', 'penalty']);
     expect(props.data.DEFERRED_STEPS).toBeUndefined();
+  });
+
+  it('"Chấm ngay" grades only the filtered assignment, without waiting for a grading slot', () => {
+    const gs = load({
+      LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => undefined }) },
+    });
+    const calls: unknown[] = [];
+    gs.syncAll_ = () => 'Đồng bộ';
+    gs.gradeAll_ = (o: unknown) => {
+      calls.push(o);
+      return 'Chấm: 3 bài R/L';
+    };
+    gs.log_ = () => undefined;
+    expect(gs.__.PORTAL_TEACHER['sync.now']({ courseWorkId: '893840020590' }).message).toBe(
+      'Đồng bộ Chấm: 3 bài R/L',
+    );
+    gs.__.PORTAL_TEACHER['sync.now']({});
+    expect(calls).toEqual([{ courseWorkId: '893840020590' }, { quick: true }]);
   });
 
   it('approves AI results still waiting for review after 24 hours', () => {
