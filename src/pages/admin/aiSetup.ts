@@ -94,9 +94,17 @@ export function aiSetupPage(): Node {
               }>('admin.ai.test');
               replace(
                 status,
-                notice(r.gemini.ok ? 'success' : 'error', `Gemini: ${r.gemini.message}`),
+                notice(
+                  r.gemini.ok ? 'success' : 'error',
+                  r.gemini.message.startsWith('Gemini')
+                    ? r.gemini.message
+                    : `Gemini: ${r.gemini.message}`,
+                ),
                 ...(r.backups ?? []).map((x) =>
-                  notice(x.ok ? 'success' : 'error', `${x.name}: ${x.message}`),
+                  notice(
+                    x.ok ? 'success' : 'error',
+                    x.message.startsWith(x.name) ? x.message : `${x.name}: ${x.message}`,
+                  ),
                 ),
               );
             } catch (err) {

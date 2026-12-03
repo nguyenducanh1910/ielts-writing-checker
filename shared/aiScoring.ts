@@ -168,6 +168,8 @@ function httpFailure(tool: string, status: number, text: string): AiReply {
   else if (status === 429) message = `${tool}: đang giới hạn số lượt hoặc hết hạn mức`;
   else if (status === 529 || status === 503) message = `${tool}: máy chủ đang quá tải`;
   else if (status === 400) message = `${tool}: yêu cầu không hợp lệ`;
+  else if (status === 402)
+    message = `${tool}: tài khoản chưa bật gói dùng API (kể cả gói miễn phí) hoặc đã hết hạn mức thanh toán — vào trang quản lý tài khoản của ${tool} để chọn gói`;
   else message = `${tool}: lỗi HTTP ${status}`;
   return { ok: false, status, message: detail ? `${message} (${detail})` : message, retry };
 }
@@ -195,7 +197,7 @@ export const BACKUP_AIS: BackupAi[] = [
     id: 'mistral',
     name: 'Mistral',
     url: 'https://api.mistral.ai/v1/chat/completions',
-    defaultModel: 'mistral-medium-latest',
+    defaultModel: 'mistral-small-latest',
     keyProp: 'MISTRAL_API_KEY',
     keyUrl: 'https://console.mistral.ai/api-keys',
     vision: true,
