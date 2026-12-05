@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-04.1';
+const CLASSROOM_VERSION = '2026-12-06.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -3662,7 +3662,8 @@ function planWriting_(plan, files) {
   const parts = parseWritingParts_(plan.writingPartsText);
   [[1, w.has1, data.task1Prompt], [2, w.has2, data.task2Prompt]].forEach(([n, has, prompt]) => {
     if (!has || parts[n]) return;
-    const line = String(prompt || '').split('\n').map(x => x.match(/^(?:phần cần viết|chỉ viết|part to write|write only)\s*:?\s*(.+)$/i)).filter(Boolean)[0];
+    const line = String(prompt || '').split('\n').map(x => x.match(/^(?:phần cần viết|chỉ viết|part to write|write only)\s*:?\s*(.+)$/i) ||
+      x.match(/^write (?:the )?(.+?)\s+only\b/i)).filter(Boolean)[0];
     const id = line ? writingPartId_(n, line[1]) : '';
     if (id) parts[n] = id;
   });
@@ -4431,6 +4432,16 @@ function parseWriting_(paras) {
     if (rest) acc.push(rest);
     return acc;
   }, []);
+  // Đề luyện từng phần có ô viết đặt tên theo phần thay cho dòng mốc: "WRITING TASK 1 – Introduction",
+  // "WRITING TASK 1 – Overview"… -> dòng mốc "TASK n – Answer" (trước ô đầu tiên) + nhãn "Introduction"/"Overview"
+  const PART_MARK = /^(?:WRITING\s+)?TASK\s*([12])\s*[–—:-]\s*(Introduction|Overview|Body(?:\s*(?:paragraph)?\s*\d)?|Conclusion)\s*:?$/i;
+  paras = paras.reduce((acc, p) => {
+    const m = p.match(PART_MARK);
+    if (!m) { acc.push(p); return acc; }
+    if (!acc.some(x => ANSWER_MARK_[m[1]].test(x))) acc.push('TASK ' + m[1] + ' – Answer');
+    acc.push(m[2]);
+    return acc;
+  }, []);
   const idx = re => paras.findIndex(p => re.test(p));
   const t1 = idx(TASK_HEAD_(1)), t2 = idx(TASK_HEAD_(2));
   // Dòng mốc "TASK 2 – Answer"; HS hay sửa thành "TASK 2 Answer" / "Task 2: Answer" (lấy dòng mốc đầu tiên,
@@ -4488,8 +4499,8 @@ function parseWriting_(paras) {
     task2Prompt: r2.prompt,
     task1Above: r1.above,
     task2Above: r2.above,
-    task1Answer: a1 < 0 ? '' : clean(slice(a1, end(a1, [a2, t2]) || -1)).join('\n').trim(),
-    task2Answer: a2 < 0 ? '' : clean(slice(a2, end(a2, [a1, t1]) || -1)).join('\n').trim(),
+    task1Answer: a1 < 0 ? '' : clean(slice(a1, end(a1, [a2, t2]) || -1)).filter(p => !LABEL.test(p)).join('\n').trim(),
+    task2Answer: a2 < 0 ? '' : clean(slice(a2, end(a2, [a1, t1]) || -1)).filter(p => !LABEL.test(p)).join('\n').trim(),
   };
 }
 

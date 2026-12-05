@@ -91,7 +91,9 @@ Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "C
 khoá nhập ở menu "4. Khoá AI dự phòng") · `2026-12-03.7` gỡ Mistral ở cả hai hệ thống (gói Free không còn API miễn phí);
 `2026-12-04.1` gỡ GitHub Models ở cả hai hệ thống: gọi từ Apps Script luôn nhận
 200 `text/plain` "OK" không có header của GitHub (bị chặn trước khi tới GitHub; không phải lỗi token, không phải
-chuyển hướng), địa chỉ cũ `models.inference.ai.azure.com` đã mất DNS. Chưa AI dự phòng nào đọc ảnh Task 1.
+chuyển hướng), địa chỉ cũ `models.inference.ai.azure.com` đã mất DNS. Chưa AI dự phòng nào đọc ảnh Task 1. · `2026-12-06.1` đề luyện từng phần có ô viết
+đặt tên theo phần ("WRITING TASK 1 – Introduction" / "– Overview") được nhận như dòng mốc; dòng "Write the X only" trong đề
+tự đặt bài luyện từng phần.
 
 ## Việc còn mở
 

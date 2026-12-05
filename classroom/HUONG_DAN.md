@@ -333,3 +333,8 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 
 - GitHub Models không dùng được từ máy chủ Google (luôn nhận về chữ "OK" thay vì bài chấm), nên đã gỡ khỏi cả web Writing và Lớp học. AI dự phòng còn: Groq, Cohere, OpenRouter.
 - Token GitHub đã tạo không còn dùng; thầy có thể xoá ở github.com/settings/personal-access-tokens.
+
+## 20. Đề luyện từng phần đặt tên ô viết theo phần (2026-12-06.1)
+
+- File Writing có ô viết tên "WRITING TASK 1 – Introduction", "WRITING TASK 1 – Overview" (thay cho "TASK 1 – Answer") giờ giao được bình thường.
+- Đề có dòng "Write the Introduction and the Overview only" được tự nhận là bài luyện từng phần (AI nhận xét theo tiêu chí của phần, không cho band), không cần điền cột "Phần Writing".

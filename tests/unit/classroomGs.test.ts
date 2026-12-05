@@ -1783,6 +1783,49 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(calls[1].body).toBe(calls[0].body);
   });
 
+  it('reads answer boxes named after the part ("WRITING TASK 1 – Introduction" / "– Overview")', () => {
+    const gs = load();
+    const file = [
+      'IELTS WRITING – PRACTICE TEST',
+      'WRITING TASK 1',
+      'TIME   10 MINUTES',
+      'Write the Introduction and the Overview only.',
+      'WRITING TASK 1',
+      'You should spend about 10 minutes on this task.',
+      'The plans below show the ground floor of a job centre now, and how it will look after redevelopment.',
+      'Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      'Write the INTRODUCTION and the OVERVIEW only (about 70–100 words).',
+      'WRITING TASK 1 – Introduction',
+      'WRITING TASK 1 – Overview',
+      'Number of words:',
+    ];
+    const w = gs.parseWriting_(file);
+    expect(w.hasMarkers).toBe(true);
+    expect(w.has1).toBe(true);
+    expect(w.has2).toBe(false);
+    expect(w.task1Prompt).toContain('job centre');
+    expect(w.task1Prompt).toContain('Write the INTRODUCTION and the OVERVIEW only');
+    expect(w.task1Prompt).not.toContain('Introduction\n');
+    expect(w.task1Answer).toBe('');
+    // A student's copy: the text under each box is the answer, without the box names
+    const done = gs.parseWriting_(
+      file
+        .slice(0, 9)
+        .concat([
+          'WRITING TASK 1 – Introduction',
+          'The plans illustrate the ground floor of a job centre now and after redevelopment.',
+          'WRITING TASK 1 – Overview',
+          'Overall, the centre will become more open.',
+          'Number of words: 30',
+        ]),
+    );
+    expect(done.task1Answer).toBe(
+      'The plans illustrate the ground floor of a job centre now and after redevelopment.\nOverall, the centre will become more open.',
+    );
+    // "Write the X only" in the prompt marks a part practice
+    expect(gs.writingPartId_(1, 'INTRODUCTION and the OVERVIEW')).toBe('intro_overview');
+  });
+
   it('offers mixed homework types (Listening + Writing, Reading + Speaking …)', () => {
     const gs = load();
     gs.pCourses_ = () => [];
