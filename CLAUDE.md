@@ -93,7 +93,8 @@ khoá nhập ở menu "4. Khoá AI dự phòng") · `2026-12-03.7` gỡ Mistral 
 200 `text/plain` "OK" không có header của GitHub (bị chặn trước khi tới GitHub; không phải lỗi token, không phải
 chuyển hướng), địa chỉ cũ `models.inference.ai.azure.com` đã mất DNS. Chưa AI dự phòng nào đọc ảnh Task 1. · `2026-12-06.1` đề luyện từng phần có ô viết
 đặt tên theo phần ("WRITING TASK 1 – Introduction" / "– Overview") được nhận như dòng mốc; dòng "Write the X only" trong đề
-tự đặt bài luyện từng phần.
+tự đặt bài luyện từng phần. · Tổng quan (`#/lop`) hiện cả bài tập hẹn giờ của web Writing (`admin.assignments.list`,
+thẻ "Web Writing" trong Sắp đến hạn / Vừa hết hạn, link `#/admin/assignments/:id`).
 
 ## Việc còn mở
 

@@ -56,4 +56,16 @@ test('the teacher assigns Task 1 + Task 2 as one full test', async ({ page }) =>
   ).toBeVisible();
   await page.getByRole('link', { name: 'Mock test writing – Task 2' }).click();
   await expect(page.getByRole('heading', { name: 'Mock test writing – Task 2' })).toBeVisible();
+  // Both show up on Lớp học › Tổng quan with the Classroom assignments, linked to their status page
+  await page.goto('#/lop');
+  const cards = page.getByTestId('web-assignment');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('Web Writing');
+  await expect(cards.first()).toContainText('chưa làm');
+  await page.screenshot({ path: 'test-results/overview-web-assignments.png', fullPage: true });
+  await cards
+    .filter({ hasText: 'Mock test writing – Task 2' })
+    .getByRole('link', { name: 'Xem từng học viên' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Mock test writing – Task 2' })).toBeVisible();
 });

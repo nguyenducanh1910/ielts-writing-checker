@@ -8,13 +8,107 @@ import type { QueueItem, QueueResponse } from '../admin/types';
 import type { AiStatus, Health, Overview, OverviewAssignment, TodoItem } from './types';
 import { dueText, externalLink, pageHeader, progress, statTile, viDateTime } from './ui';
 
+/** A timed assignment created on the Writing site (Công cụ Writing › Assignments). */
+export interface WebAssignment {
+  id: string;
+  title: string;
+  taskType: string;
+  opensAt: string;
+  closesAt: string;
+  timeLimitMinutes: number | null;
+  students: number;
+  counts: Record<string, number>;
+}
+
 async function load() {
-  const [ov, queue] = await Promise.all([
+  const [ov, queue, web] = await Promise.all([
     classroom<Overview>('overview'),
     api<QueueResponse>('admin.queue', {}).catch(() => null),
+    api<WebAssignment[]>('admin.assignments.list').catch(() => [] as WebAssignment[]),
   ]);
   const waiting = queue ? queue.items.filter((x) => !x.scoredAt) : null;
-  return { ov, writing: waiting, aiStuck: queue?.aiStuck ?? null };
+  return { ov, writing: waiting, aiStuck: queue?.aiStuck ?? null, web };
+}
+
+const WEB_TASK: Record<string, string> = {
+  task1_academic: 'Task 1 Academic',
+  task1_general: 'Task 1 General',
+  task2: 'Task 2',
+};
+
+/** Card for a timed Writing assignment from the Writing site, in the same shape as a Classroom one. */
+export function webAssignmentCard(a: WebAssignment): HTMLElement {
+  const n = (k: string) => a.counts[k] ?? 0;
+  const done = n('submitted');
+  const late = n('over_time');
+  const missed = n('missed');
+  const doing = n('in_progress');
+  const notStarted = Math.max(0, a.students - done - late - missed - doing);
+  const now = Date.now();
+  const notOpen = Date.parse(a.opensAt) > now;
+  const past = Date.parse(a.closesAt) < now;
+  const task = WEB_TASK[a.taskType] ?? a.taskType;
+  return h(
+    'article',
+    { class: 'cl-assign', 'data-testid': 'web-assignment' },
+    h(
+      'div',
+      { class: 'cl-assign-head' },
+      h(
+        'div',
+        null,
+        h('h3', null, a.title),
+        h(
+          'p',
+          { class: 'cl-muted' },
+          `Web Writing · ${task}${a.timeLimitMinutes ? ` · ${a.timeLimitMinutes} phút` : ''} · ` +
+            (notOpen ? `mở ${viDateTime(a.opensAt)}` : `đóng ${viDateTime(a.closesAt)}`),
+        ),
+      ),
+      h(
+        'span',
+        { class: `cl-due ${past ? 'cl-due-past' : 'cl-due-open'}` },
+        notOpen ? 'Chưa mở' : dueText(a.closesAt),
+      ),
+    ),
+    progress(
+      [
+        { value: done, tone: 'ok' },
+        { value: late, tone: 'warn' },
+      ],
+      a.students,
+      `${done + late}/${a.students} đã nộp`,
+    ),
+    h(
+      'p',
+      { class: 'cl-counts' },
+      h('b', { class: 'cl-ok' }, String(done)),
+      ' đã nộp · ',
+      late ? [h('b', { class: 'cl-warn' }, String(late)), ' quá giờ · '] : null,
+      doing ? [h('b', null, String(doing)), ' đang làm · '] : null,
+      h('b', { class: notStarted ? 'cl-warn' : 'cl-muted' }, String(notStarted)),
+      ' chưa làm',
+      missed ? [' · ', h('b', { class: 'cl-danger' }, String(missed)), ' bỏ lỡ'] : null,
+    ),
+    h(
+      'p',
+      { class: 'cl-links' },
+      link(`/admin/assignments/${encodeURIComponent(a.id)}`, 'Xem từng học viên'),
+    ),
+  );
+}
+
+/** Classroom and Writing-site assignments in one list, ordered by deadline. */
+function mergedCards(
+  cls: OverviewAssignment[],
+  web: WebAssignment[],
+  newestFirst: boolean,
+): HTMLElement[] {
+  const items = [
+    ...cls.map((a) => ({ due: Date.parse(a.dueAt), node: () => assignmentCard(a) })),
+    ...web.map((a) => ({ due: Date.parse(a.closesAt), node: () => webAssignmentCard(a) })),
+  ].sort((x, y) => (newestFirst ? y.due - x.due : x.due - y.due));
+  return items.map((x) => x.node());
 }
 
 function assignmentCard(a: OverviewAssignment): HTMLElement {
@@ -189,7 +283,8 @@ export function overviewPage(): Node {
     { class: 'page cl-page' },
     async(
       load,
-      ({ ov, writing, aiStuck }, reload) => overviewContent(ov, writing, reload, aiStuck),
+      ({ ov, writing, aiStuck, web }, reload) =>
+        overviewContent(ov, writing, reload, aiStuck, web),
       'Đang tải dữ liệu lớp học…',
     ),
   );
@@ -267,6 +362,7 @@ function overviewContent(
   writing: QueueItem[] | null,
   reload: () => void,
   aiStuck: QueueResponse['aiStuck'] | null = null,
+  web: WebAssignment[] = [],
 ): Child[] {
   const writingQueue = writing ? writing.length : null;
   const today = new Date().toLocaleDateString('vi-VN', {
@@ -278,6 +374,16 @@ function overviewContent(
   const t = ov.todo;
   const upcoming = ov.assignments.filter((a) => Date.parse(a.dueAt) >= Date.now());
   const recent = ov.assignments.filter((a) => Date.parse(a.dueAt) < Date.now()).reverse();
+  // Timed assignments on the Writing site: same windows as Classroom (next 14 days / last 7 days)
+  const now = Date.now();
+  const webUpcoming = web.filter((a) => {
+    const c = Date.parse(a.closesAt);
+    return c >= now && c - now <= 14 * 864e5;
+  });
+  const webRecent = web.filter((a) => {
+    const c = Date.parse(a.closesAt);
+    return c < now && now - c <= 7 * 864e5;
+  });
   // Older back ends send only the total: count it all as Speaking then.
   const reviewWriting = t.reviewWriting ?? 0;
   const reviewSpeaking = t.reviewSpeaking ?? t.review - reviewWriting;
@@ -354,15 +460,15 @@ function overviewContent(
         'div',
         null,
         h('h2', null, 'Sắp đến hạn'),
-        upcoming.length
-          ? h('div', { class: 'cl-assign-list' }, ...upcoming.map(assignmentCard))
+        upcoming.length || webUpcoming.length
+          ? h('div', { class: 'cl-assign-list' }, ...mergedCards(upcoming, webUpcoming, false))
           : empty(
               'Không có bài nào đến hạn trong 14 ngày tới.',
               link('/lop/giao-bai', 'Giao bài mới'),
             ),
         h('h2', null, 'Vừa hết hạn (7 ngày)'),
-        recent.length
-          ? h('div', { class: 'cl-assign-list' }, ...recent.map(assignmentCard))
+        recent.length || webRecent.length
+          ? h('div', { class: 'cl-assign-list' }, ...mergedCards(recent, webRecent, true))
           : empty('Không có bài nào hết hạn trong 7 ngày qua.'),
       ),
       h(
