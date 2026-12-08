@@ -100,7 +100,12 @@ nộp không đổi (`rlFingerprint_`, lưu `rlCheck` trong Dữ liệu bài) th
 (2) web Writing: số "lỗi" AI chỉ tính bài còn chờ chấm (33 lỗi cũ đều là bài đã gửi điểm); (3) `withRetry_` thử lại lỗi tạm
 thời của Classroom trong `listAll_`; (7) thẻ Web Writing ở Tổng quan ghi tên lớp (`classes` trong `admin.assignments.list`);
 (8) Groq đọc ảnh bằng `qwen/qwen3.8-27b` (`visionModel` / `GROQ_VISION_MODEL_`, ≤3 ảnh, ≤4 MB), bài có ảnh thử AI đọc ảnh trước. · `2026-12-09.2` file nhận xét Speaking: bỏ "Số từ", cột lỗi "Câu nói", mục "Bài nói (bản chép lời)";
-prompt dặn AI chỉ trích câu thật sự có lỗi làm ví dụ.
+prompt dặn AI chỉ trích câu thật sự có lỗi làm ví dụ. · `2026-12-09.3` phiếu Speaking chi tiết (mẫu v4 thầy duyệt, cách 1): AI chấm 10 tiêu
+chí thành phần (`SPEAKING_SUB_GUIDE_`, `SPK_SUBS_`), điểm tiêu chí = trung bình thành phần làm tròn xuống 0.5 (`applySubBands_`); từng câu:
+band + 4 tiêu chí + `script` chữa trực tiếp `[[sai=>đúng|G: …]]` (`parseMarkedScript_`); dữ liệu lưu file JSON (`saveSpeakingData_`,
+Script Property `SPKD_<submission>`); lúc gửi `speakingMail_` dựng phiếu PDF từ HTML (`speakingReportHtml_` → `getAs(PDF)`) + email
+`speakingEmailHtml_` theo band thầy duyệt; Google Doc là bản gọn để duyệt (`writeSpeakingReviewDoc_`). Kết quả AI dạng cũ → email/Doc cũ.
+`xemThuPhieuSpeaking()` dựng phiếu mẫu để xem bản PDF thật của Google.
 
 ## Việc còn mở
 

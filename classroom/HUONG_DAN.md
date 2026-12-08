@@ -355,3 +355,10 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 
 - Không ghi "Số từ" cho bài Speaking; bảng lỗi ghi cột "Câu nói" (thay "Bài viết"); mục cuối là "Bài nói (bản chép lời)".
 - AI được dặn chỉ trích những câu thật sự có lỗi khi nêu ví dụ trong nhận xét từng tiêu chí.
+
+## 24. Phiếu nhận xét Speaking chi tiết (2026-12-09.3)
+
+- AI chấm 10 tiêu chí thành phần: Ngắt nghỉ, Ngập ngừng, Phương tiện liên kết, Phát triển ý (Trôi chảy); Độ đa dạng từ vựng, Từ vựng ít phổ biến (Từ vựng); Độ đa dạng cấu trúc, Độ chính xác (Ngữ pháp); Tỉ lệ phát âm sai, Âm cuối (Phát âm). Điểm mỗi tiêu chí = trung bình các tiêu chí thành phần, làm tròn xuống 0.5.
+- Học sinh nhận email mới (band, 4 tiêu chí kèm thanh điểm, "Nên luyện trước", 3 việc ưu tiên, một câu "Cải thiện câu này") và phiếu PDF: điểm từng tiêu chí thành phần, bản đồ điểm từng câu, bài nói chữa trực tiếp từng câu, cải thiện câu, lỗi lặp lại, từ vựng, phát âm, bài luyện 15 phút.
+- File Google Doc "nhận xét" là bản gọn để thầy xem khi duyệt; phiếu PDF dựng lúc gửi, dùng band thầy duyệt.
+- Xem thử bố cục: trong trình chỉnh sửa Apps Script chạy hàm `xemThuPhieuSpeaking` — file "Xem thu phieu Speaking.pdf" xuất hiện trong thư mục nhận xét.

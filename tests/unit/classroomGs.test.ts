@@ -1106,6 +1106,95 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(tables[1]![0]![0]).toBe('Bài viết');
   });
 
+  it('detailed Speaking report: sub-criteria bands, inline-corrected scripts, PDF + email at send time', () => {
+    const data = JSON.parse(
+      readFileSync(new URL('./fixtures-speaking-report.json', import.meta.url), 'utf8'),
+    );
+    const files: Record<string, string> = {};
+    const props = memoryProps();
+    const gs = load({
+      PropertiesService: props.service,
+      Utilities: {
+        formatDate: () => '08/12/2026',
+        newBlob: (html: string) => ({
+          getAs: () => ({
+            html,
+            setName(n: string) {
+              (this as any).name = n;
+              return this;
+            },
+          }),
+        }),
+      },
+      MimeType: { HTML: 'text/html', PDF: 'application/pdf', PLAIN_TEXT: 'text/plain' },
+      DriveApp: {
+        getFolderById: () => ({
+          createFile: (_name: string, content: string) => {
+            files.f1 = content;
+            return { getId: () => 'f1' };
+          },
+        }),
+        getFileById: (id: string) => ({
+          getBlob: () => ({ getDataAsString: () => files[id] }),
+          setContent: (c: string) => (files[id] = c),
+        }),
+      },
+    });
+    const { S } = gs.__;
+    // Criterion = average of its sub-criteria, rounded down to 0.5
+    const d = gs.applySubBands_(JSON.parse(JSON.stringify(data)));
+    expect(
+      Object.fromEntries(Object.entries(d.criteria).map(([k, v]: any) => [k, v.band])),
+    ).toEqual({
+      FC: 5.5,
+      LR: 5.5,
+      GRA: 5,
+      P: 5,
+    });
+    expect(gs.floorHalf_(7.25)).toBe(7);
+    // Inline corrections
+    const parts = gs.parseMarkedScript_(
+      "No, [[I have=>|F:]] [[I not have=>I haven't|G: Phủ định.]].",
+    );
+    expect(parts.map((p: any) => p.type ?? 'text')).toEqual(['text', 'F', 'text', 'G', 'text']);
+    expect(gs.plainScript_("No, [[I have=>|F:]] [[I not have=>I haven't|G: x]].")).toBe(
+      'No, I not have.',
+    );
+    // Saved at grading, used at send time with the band the teacher approved
+    const r: unknown[] = new Array(25).fill('');
+    r[S['Học sinh']] = 'Nguyễn Minh Hương';
+    r[S['Lớp']] = 'IELTS 9';
+    r[S['Bài tập']] = 'L29 LS';
+    r[S['Kỹ năng']] = 'Speaking';
+    r[S['Submission ID']] = 'sub1';
+    r[S['Band']] = 5.5;
+    gs.saveSpeakingData_(r, d, { folderId: 'x' });
+    const mail = gs.speakingMail_(r, { teacherName: 'Thầy Đức Anh' });
+    expect(mail.subject).toBe('[Kết quả] L29 LS – Speaking: Band 5.5');
+    expect(mail.html).toContain('Ngắt nghỉ');
+    expect(mail.html).toContain('Nên luyện trước:</b> Ngữ pháp — <b>Độ chính xác (4.5)</b>');
+    expect(mail.html).toContain('Cải thiện câu này');
+    expect(mail.pdf.name).toBe('Phieu nhan xet Speaking - L29 LS.pdf');
+    const report = mail.pdf.html as string;
+    expect(report).toContain('Bài nói của em — chữa trực tiếp');
+    expect(report).toContain('am mostly interested in');
+    expect(report).toContain('Bản đồ điểm từng câu');
+    expect(report).toContain('Tỉ lệ phát âm sai');
+    expect(mail.text).toContain('Độ đa dạng và chính xác ngữ pháp: 5.0');
+    // No saved data (old-style result): the old email is used
+    r[S['Submission ID']] = 'other';
+    expect(gs.speakingMail_(r, { teacherName: 'T' })).toBeNull();
+  });
+
+  it('the Speaking prompt carries the 10 sub-criteria scoring guide', () => {
+    const gs = load();
+    expect(gs.SPEAKING_SUB_GUIDE_ ?? vm.runInContext('SPEAKING_SUB_GUIDE_', gs)).toContain(
+      'micro_pauses',
+    );
+    const shape = gs.speakingReportShape_();
+    expect(Object.keys(shape.sub)).toHaveLength(10);
+  });
+
   it('reads Google Form answers once, then only the new responses', () => {
     const store: Record<string, string> = {};
     const item = (id: number, title: string) => ({

@@ -1,0 +1,125 @@
+{
+  "sub": {
+    "pauses": { "band": 6, "note": "Ít khoảng dừng dài; Part 2 nói liền mạch gần 2 phút." },
+    "micro_pauses": {
+      "band": 5,
+      "note": "Hay lặp từ khi nghĩ: \"experience experience\", \"in in in\" (khoảng 15 lần)."
+    },
+    "linkers": { "band": 5, "note": "\"Out of result\" (sai) lặp 7 lần; chủ yếu so / because." },
+    "development": { "band": 6, "note": "Có lý do và ví dụ ở hầu hết câu Part 3." },
+    "lex_range": { "band": 6, "note": "Đủ từ cho mạng xã hội, văn hoá, môi trường." },
+    "less_common": { "band": 5, "note": "Ít collocation; \"interesting\" lặp 9 lần." },
+    "gram_range": { "band": 5.5, "note": "Có câu phức với because / when / if." },
+    "accuracy": { "band": 4.5, "note": "Lỗi chia động từ, số nhiều, -ed/-ing lặp lại." },
+    "mispronunciation": {
+      "band": 5.5,
+      "note": "Đa số từ rõ; vài từ thành từ khác (realise → release)."
+    },
+    "endings": { "band": 4.5, "note": "Hay mất /s/, /t/, /d/: helps, videos, watched." }
+  },
+  "criteria": {
+    "FC": { "comment": "Nói được dài, đủ ý; còn lặp từ nhiều." },
+    "LR": { "comment": "Từ theo chủ đề tốt; lặp từ đơn giản." },
+    "GRA": { "comment": "Có câu phức; lỗi cơ bản lặp lại." },
+    "P": { "comment": "Nghe hiểu được; hay mất âm cuối." }
+  },
+  "summary": "Em trả lời đủ ý và nói được dài; để lên 6.0 cần sửa các lỗi ngữ pháp cơ bản lặp lại và giữ âm cuối.",
+  "strengths": ["Trả lời đủ ý, có lý do và ví dụ."],
+  "priorities": [
+    {
+      "title": "\"Out of result\" → \"As a result\"",
+      "count": 7,
+      "sub": "Phương tiện liên kết",
+      "wrong": "Out of result",
+      "right": "As a result"
+    },
+    {
+      "title": "Chia động từ với chủ ngữ số ít",
+      "count": 6,
+      "sub": "Độ chính xác",
+      "wrong": "It also help",
+      "right": "It also helps"
+    },
+    {
+      "title": "Giữ âm cuối /s/, /t/, /d/",
+      "count": 0,
+      "sub": "Âm cuối",
+      "detail": "Đọc rõ: helps · videos · watched · talked."
+    }
+  ],
+  "answers": [
+    {
+      "part": "Part 1",
+      "question": "What kind of news are you most interested in? Why?",
+      "band": 5,
+      "fc": 5.5,
+      "lr": 5,
+      "gra": 4.5,
+      "p": 5,
+      "script": "I [[am not interesting in=>am mostly interested in|G: Cảm xúc của người dùng -ed.]] entertainment and [[education new=>educational news|V: news luôn có -s; education → educational.]]. This is because I enjoy learning about famous people, new trends, and interesting things [[happened happening=>happening|G: Mệnh đề rút gọn chủ động: V-ing.]] around the world."
+    },
+    {
+      "part": "Part 1",
+      "question": "Have you ever tried to spend a whole day without your phone?",
+      "band": 5.5,
+      "fc": 5.5,
+      "lr": 5.5,
+      "gra": 5,
+      "p": 5.5,
+      "script": "No, [[I have=>|F:]] [[I not have=>I haven't|G: Phủ định hiện tại hoàn thành: haven't.]]. I think it would be difficult because I use my phone for studying and keeping in touch with my friends."
+    },
+    {
+      "part": "Part 3",
+      "question": "What problems can tourists have if they don't know the local customs?",
+      "band": 5,
+      "fc": 5,
+      "lr": 5.5,
+      "gra": 4.5,
+      "p": 5,
+      "script": "[[Tourist=>Tourists|G: Danh từ đếm được số nhiều.]] may have some [[problem=>problems|G: some + danh từ số nhiều.]] if they don't know the local custom. So visitor may [[accident=>accidentally|G: Bổ nghĩa cho động từ: trạng từ.]] behave in [[in in=>|F:]] [[polite=>an impolite|V: Nghĩa ngược.]] way. [[Out of result=>As a result|V: Cụm cố định chỉ kết quả.]], tourists may make local people feel uncomfortable."
+    }
+  ],
+  "improve": [
+    {
+      "part": "Part 3",
+      "question": "What problems can tourists have if they don't know the local customs?",
+      "band": 5,
+      "said": "So visitor may accident behave in in in polite way. Out of result, tourist may make local people feel uncomfortable.",
+      "upgraded": "Tourists might accidentally behave in an impolite way — for example, wearing shoes inside a Japanese home. As a result, local people may feel uncomfortable."
+    }
+  ],
+  "errors": [
+    {
+      "original": "It also help · the video show",
+      "correction": "helps · shows",
+      "type": "Grammar",
+      "rule": "Chủ ngữ số ít → động từ thêm -s.",
+      "count": 6
+    },
+    {
+      "original": "Out of result",
+      "correction": "As a result",
+      "type": "Vocabulary",
+      "rule": "Cụm cố định chỉ kết quả.",
+      "count": 7
+    }
+  ],
+  "vocabulary": [
+    {
+      "used": "interesting",
+      "count": 9,
+      "better": "fascinating · eye-opening",
+      "example": "It was an eye-opening piece of news."
+    }
+  ],
+  "pronunciation": [
+    { "word": "helps", "ipa": "/helps/", "note": "giữ /s/" },
+    { "word": "realise", "ipa": "/ˈrɪə.laɪz/", "note": "khác release" }
+  ],
+  "intonation_tip": "Nhấn từ khoá: \"I think travelling is the best way…\", hạ giọng cuối câu.",
+  "practice": [
+    "Ghi âm lại 3 câu ở mục Cải thiện câu này.",
+    "Nói 5 câu chủ ngữ số ít + động từ thêm -s.",
+    "Viết 3 câu bắt đầu bằng As a result và đọc to."
+  ]
+}

@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.2';
+const CLASSROOM_VERSION = '2026-12-09.3';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -1890,8 +1890,10 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     'Be calibrated like a real examiner: do not inflate scores. Bands are 0-9 in 0.5 steps.',
     isSpeaking ? SPEAKING_SPREAD_ + speakingCalibration_(r) : '',
     'Write all comments, explanations, strengths, improvements and summary in ' + cfg.lang + '. Keep "original", "correction" and "transcript" in English.',
+    isSpeaking ? SPEAKING_SUB_GUIDE_ + '\n' + SPEAKING_REPORT_RULES_ + '\nNotes, comments, explanations, titles, details and rules in ' + cfg.lang +
+      '; "script", "said", "upgraded", "wrong", "right", "original", "correction" and examples in English.' : '',
     'Return JSON only, with this exact shape:',
-    JSON.stringify({
+    isSpeaking ? JSON.stringify(speakingReportShape_()) : JSON.stringify({
       transcript: 'full text of the student response',
       word_count: 0,
       criteria: crit.reduce((o, c) => { o[c] = { band: 6.0, comment: '...' }; return o; }, {}),
@@ -1902,7 +1904,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
       model_answer_paragraph: 'a short improved version of one weak paragraph/answer (English)',
       summary: '2-3 sentences overall feedback',
     }),
-    'List at most 15 of the most important errors.',
+    isSpeaking ? '' : 'List at most 15 of the most important errors.',
     'When a criterion comment quotes the student as an example of a problem, quote only words that really contain that problem (never a correct sentence), and say what is wrong in it.' +
       (isSpeaking ? ' Quote what the student said, not written text.' : ''),
     '--- TASK / QUESTION ---',
@@ -1935,12 +1937,22 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
       if (looksVietnamese_(again)) { res = again; provider = AI_PROVIDER_; }
     } catch (e) { /* giữ bản đầu */ }
   }
+  const detailed = isSpeaking && isDetailedSpeaking_(res);
+  if (detailed) {
+    applySubBands_(res);
+    if (!res.transcript) res.transcript = res.answers.map(a => plainScript_(a.script)).join('\n');
+    res.fromTranscript = fromTranscript;
+  }
   const critBands = crit.map(c => res.criteria && res.criteria[c] ? Number(res.criteria[c].band) : NaN);
   const overall = critBands.every(b => !isNaN(b)) ? roundIelts_(critBands.reduce((a, b) => a + b, 0) / 4) : Number(res.overall_band) || '';
   const critStr = crit.map((c, k) => c + ' ' + (isNaN(critBands[k]) ? '?' : critBands[k])).join(', ');
   if (fromTranscript) res.summary = '[Chấm từ bản chép lời — điểm Phát âm (P) chỉ là ước lượng, nên nghe lại file ghi âm.] ' + (res.summary || '');
   const docUrl = writeFeedbackDoc_(r, skill, crit, res, overall, cfg);
   if (isSpeaking) { try { recordSpeakingAi_(r, critBands, overall, res.transcript); } catch (e) { /* bỏ qua */ } }
+  if (detailed) {
+    res.overall = overall;
+    try { saveSpeakingData_(r, res, cfg); } catch (e) { log_('Lỗi lưu dữ liệu phiếu Speaking', e.stack || e.message); }
+  }
 
   return {
     score: isSpeaking ? '' : (res.word_count ? res.word_count + ' từ' : ''),
@@ -1953,6 +1965,425 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
 }
 
 function roundIelts_(x) { return Math.floor(x * 2 + 0.5) / 2; }
+
+// ---------------------------------------------------------------------------
+// PHIẾU NHẬN XÉT SPEAKING CHI TIẾT (09/12/2026, thầy duyệt mẫu v4 — cách 1: PDF dựng lúc gửi)
+//  - AI chấm 10 tiêu chí thành phần; điểm tiêu chí = trung bình tiêu chí thành phần, làm tròn xuống 0.5
+//  - Từng câu trả lời: band + 4 tiêu chí + bài nói chữa trực tiếp ([[sai=>đúng|G: giải thích]])
+//  - Dữ liệu lưu file JSON trong thư mục nhận xét; lúc gửi dựng phiếu PDF + email từ dữ liệu và band thầy duyệt
+// ---------------------------------------------------------------------------
+const SPK_SUBS_ = {
+  FC: [['pauses', 'Ngắt nghỉ', 'Pauses'], ['micro_pauses', 'Ngập ngừng', 'Micro-pauses'],
+    ['linkers', 'Phương tiện liên kết', 'Linkers'], ['development', 'Phát triển ý', 'Topic development']],
+  LR: [['lex_range', 'Độ đa dạng từ vựng', 'Range'], ['less_common', 'Từ vựng ít phổ biến', 'Less common words']],
+  GRA: [['gram_range', 'Độ đa dạng cấu trúc', 'Range'], ['accuracy', 'Độ chính xác', 'Accuracy']],
+  P: [['mispronunciation', 'Tỉ lệ phát âm sai', 'Mispronunciation rate'], ['endings', 'Âm cuối', 'Endings']],
+};
+const SPK_CRIT_VI_ = {
+  FC: ['Độ trôi chảy và mạch lạc', 'Fluency & Coherence', 'Trôi chảy', '🗣️'],
+  LR: ['Vốn từ vựng', 'Lexical Resource', 'Từ vựng', '📚'],
+  GRA: ['Độ đa dạng và chính xác ngữ pháp', 'Grammatical Range & Accuracy', 'Ngữ pháp', '🧩'],
+  P: ['Phát âm', 'Pronunciation', 'Phát âm', '🎧'],
+};
+
+const SPEAKING_SUB_GUIDE_ = [
+  'SCORING: score each of the 10 sub-criteria below on the IELTS scale (4.0–9.0 in 0.5 steps) using these anchors (from the public band descriptors). Do NOT give the 4 criterion bands yourself: they are the average of their sub-criteria.',
+  'Fluency & Coherence:',
+  '- pauses (long silent pauses, searching for words): 5 = keeps going only with slow speech/long pauses; 6 = willing to speak at length, occasional long pauses; 7 = speaks at length without noticeable effort, pauses mostly to think about content; 8 = rare, content-related only.',
+  '- micro_pauses (fillers uh/um, repeated words, false starts, self-corrections): 5 = in most sentences; 6 = frequent but do not block meaning; 7 = some; 8 = occasional. Count them.',
+  '- linkers (connectives and discourse markers): 5 = overuses a few (so, because, and) or uses wrong ones; 6 = a range, not always appropriate; 7 = flexible range used appropriately; 8 = skilful.',
+  '- development (extending and organising answers): 5 = short or repetitive answers, limited extension; 6 = extends answers, some loss of coherence; 7 = develops topics coherently with reasons and examples; 8 = fully and appropriately.',
+  'Lexical Resource:',
+  '- lex_range: 5 = enough for familiar topics, little flexibility, repeats words; 6 = wide enough to talk at length, meaning clear despite some wrong choices, paraphrases mostly successful; 7 = discusses a variety of topics flexibly; 8 = wide and precise.',
+  '- less_common (less common/idiomatic words, collocation): 5 = almost none, word-choice errors; 6 = some attempts, mixed success; 7 = some less common and idiomatic items with awareness of collocation, some inaccuracy; 8 = skilful, rare slips.',
+  'Grammatical Range & Accuracy:',
+  '- gram_range: 5 = mostly simple sentences, few complex; 6 = mix of simple and complex, limited flexibility; 7 = a range of complex structures used with some flexibility; 8 = wide range.',
+  '- accuracy: 5 = basic sentences fairly accurate, complex ones usually contain errors; 6 = frequent errors in complex structures, rarely affecting meaning; 7 = many error-free sentences, some errors persist; 8 = most sentences error-free.',
+  'Pronunciation:',
+  '- mispronunciation (share of words mispronounced or unclear): 5 = some words unrecognisable, listener strain; 6 = generally understood, some words unclear; 7 = easy to understand, few words mispronounced; 8 = easy throughout.',
+  '- endings (final consonants, -s/-ed endings, linking): 5 = frequently dropped; 6 = often dropped in fast speech; 7 = mostly kept; 8 = consistently kept.',
+  'Be calibrated like a real examiner and do not inflate. If you only have a transcript (no audio), estimate pauses, micro_pauses, mispronunciation and endings conservatively and say so in their notes.',
+].join('\n');
+
+const SPEAKING_REPORT_RULES_ = [
+  'Write a detailed, practical report for a Vietnamese learner, like a good private tutor. Quote the student\'s own words.',
+  '"answers": EVERY question the student answered, in order. For each: "part" ("Part 1"/"Part 2"/"Part 3"), the question, the band of that answer and its 4 criterion bands (fc, lr, gra, p), and "script" = the student\'s answer exactly as spoken, with every error marked inline as [[wrong=>right|T: short explanation]] where T is G (grammar), V (vocabulary/word choice/collocation) or P (word mispronounced: wrong = what was heard, right = the intended word). Mark fillers, repeated words and false starts to delete as [[words=>|F:]]. Keep all other words exactly as spoken; do not mark correct language.',
+  '"priorities": exactly 3 changes that would raise the band most, most important first; prefer repeated mistakes or habits; "count" = how many times it happens; "sub" = the sub-criterion it belongs to (one of the 10 names in Vietnamese: Ngắt nghỉ, Ngập ngừng, Phương tiện liên kết, Phát triển ý, Độ đa dạng từ vựng, Từ vựng ít phổ biến, Độ đa dạng cấu trúc, Độ chính xác, Tỉ lệ phát âm sai, Âm cuối); "wrong"/"right" = an example from the student\'s answer.',
+  '"improve": the 3 weakest answers: the question, "said" = a verbatim excerpt (at most 50 words), "upgraded" = the same answer about one band higher, keeping the student\'s ideas, natural for speaking (at most 70 words).',
+  '"errors": only mistakes the student repeats (count ≥ 2), at most 8, with a one-sentence "rule". "vocabulary": up to 5 overused or too simple words with better alternatives and an example built from the student\'s content. "pronunciation": up to 5 words with IPA and a short note; "intonation_tip": one tip with an example sentence. "practice": exactly 3 short tasks (about 15 minutes in total) that target the priorities.',
+  'Each sub-criterion "note" = one short sentence with evidence (quote or count). Each criterion "comment" = one short sentence.',
+].join('\n');
+
+function speakingReportShape_() {
+  const sub = {};
+  Object.keys(SPK_SUBS_).forEach(c => SPK_SUBS_[c].forEach(s => { sub[s[0]] = { band: 6.0, note: '...' }; }));
+  return {
+    sub,
+    criteria: { FC: { comment: '...' }, LR: { comment: '...' }, GRA: { comment: '...' }, P: { comment: '...' } },
+    summary: '2-3 sentences overall feedback',
+    strengths: ['...'],
+    priorities: [{ title: '...', count: 0, sub: 'Độ chính xác', wrong: '...', right: '...', detail: '...' }],
+    answers: [{ part: 'Part 1', question: '...', band: 6.0, fc: 6.0, lr: 6.0, gra: 6.0, p: 6.0, script: 'I [[am interesting in=>am interested in|G: feelings use -ed]] music …' }],
+    improve: [{ part: 'Part 3', question: '...', band: 5.5, said: '...', upgraded: '...' }],
+    errors: [{ original: '...', correction: '...', type: 'Grammar|Vocabulary', rule: '...', count: 2 }],
+    vocabulary: [{ used: '...', count: 1, better: '...', example: '...' }],
+    pronunciation: [{ word: '...', ipa: '/.../', note: '...' }],
+    intonation_tip: '...',
+    practice: ['...', '...', '...'],
+    transcript: 'full text of the student response',
+  };
+}
+
+/** Kết quả AI có đủ phần chấm chi tiết (AI dự phòng đôi khi chỉ trả dạng cũ). */
+function isDetailedSpeaking_(res) {
+  return !!res && res.sub && typeof res.sub === 'object' && Array.isArray(res.answers) && res.answers.length > 0;
+}
+
+function floorHalf_(x) { return Math.floor(x * 2 + 1e-9) / 2; }
+function bandNum_(x) { const n = Number(x); return isNaN(n) ? NaN : Math.max(0, Math.min(9, Math.round(n * 2) / 2)); }
+
+/** Điểm 4 tiêu chí = trung bình tiêu chí thành phần, làm tròn xuống 0.5 (như mẫu thầy gửi: 7.5/6.5/7.5/6.5 → 7.0). */
+function applySubBands_(res) {
+  res.criteria = res.criteria || {};
+  Object.keys(SPK_SUBS_).forEach(c => {
+    const v = SPK_SUBS_[c].map(s => bandNum_((res.sub[s[0]] || {}).band)).filter(n => !isNaN(n));
+    res.criteria[c] = res.criteria[c] || {};
+    if (v.length) res.criteria[c].band = floorHalf_(v.reduce((a, b) => a + b, 0) / v.length);
+  });
+  return res;
+}
+
+/** [[sai=>đúng|G: giải thích]] -> [{ text } | { wrong, right, type, note }] */
+function parseMarkedScript_(s) {
+  const out = [], re = /\[\[([\s\S]*?)=>([\s\S]*?)\|\s*([GVPF])\s*:?\s*([\s\S]*?)\]\]/g;
+  let last = 0, m;
+  s = String(s || '');
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push({ text: s.slice(last, m.index) });
+    out.push({ wrong: m[1].trim(), right: m[2].trim(), type: m[3], note: m[4].trim() });
+    last = re.lastIndex;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
+function plainScript_(s) {
+  return parseMarkedScript_(s).map(p => p.text !== undefined ? p.text : p.type === 'F' ? '' : p.wrong).join('').replace(/\s{2,}/g, ' ').trim();
+}
+
+// ---- Lưu / đọc dữ liệu phiếu (file JSON trong thư mục nhận xét) ----
+function spkDataKey_(r) { return 'SPKD_' + String(r[S['Submission ID']] || ''); }
+function saveSpeakingData_(r, data, cfg) {
+  if (!r[S['Submission ID']]) return;
+  const props = PropertiesService.getScriptProperties();
+  const json = JSON.stringify(data);
+  const old = props.getProperty(spkDataKey_(r));
+  try {
+    if (old) { DriveApp.getFileById(old).setContent(json); return; }
+  } catch (e) { /* tạo file mới */ }
+  const f = feedbackFolder_(cfg).createFile('speaking-data-' + r[S['Submission ID']] + '.json', json, MimeType.PLAIN_TEXT);
+  props.setProperty(spkDataKey_(r), f.getId());
+}
+function loadSpeakingData_(r) {
+  if (String(r[S['Kỹ năng']]) !== 'Speaking' || !r[S['Submission ID']]) return null;
+  const id = PropertiesService.getScriptProperties().getProperty(spkDataKey_(r));
+  if (!id) return null;
+  try { const d = JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString()); return isDetailedSpeaking_(d) ? d : null; }
+  catch (e) { return null; }
+}
+
+// ---- Dựng HTML (dùng chung cho phiếu PDF và email) ----
+const SR_ = { p: '#0f766e', pd: '#0b4f4a', mint: '#e8f7f3', coral: '#f2674a', amb: '#f3a712', ok: '#16a34a', off: '#e3ebe8', ink: '#16232a', mut: '#5f6f73',
+  g: '#e0533a', v: '#7c3aed', pr: '#d97706', font: 'Arial,Helvetica,sans-serif', serif: 'Georgia,\'Times New Roman\',serif' };
+function srTone_(v, ref) { return v < ref ? SR_.amb : v > ref ? SR_.ok : SR_.p; }
+function srBand_(v) { return isNaN(Number(v)) || v === '' ? '–' : Number(v).toFixed(1); }
+function srBadge_(v, ref, size) {
+  const n = Number(v);
+  return '<span style="display:inline-block;min-width:30px;text-align:center;background:' + (isNaN(n) ? SR_.mut : srTone_(n, ref)) +
+    ';color:#ffffff;font-weight:bold;font-size:' + (size || 12) + 'px;border-radius:20px;padding:2px 8px">' + srBand_(v) + '</span>';
+}
+function srBar_(v, ref, w) {
+  const n = Number(v), pct = isNaN(n) ? 0 : Math.max(2, Math.min(100, Math.round((n - 4) / 5 * 100)));
+  return '<table role="presentation" cellpadding="0" cellspacing="0" width="' + w + '" style="border-collapse:collapse"><tr>' +
+    '<td width="' + pct + '%" style="height:8px;background:' + srTone_(n, ref) + ';font-size:0;line-height:0">&nbsp;</td>' +
+    '<td style="height:8px;background:' + SR_.off + ';font-size:0;line-height:0">&nbsp;</td></tr></table>';
+}
+function srX_(s) { return '<span style="color:' + SR_.coral + ';text-decoration:line-through">' + esc_(s) + '</span>'; }
+function srY_(s) { return '<b style="color:' + SR_.ok + '">' + esc_(s) + '</b>'; }
+function srCount_(n) { return Number(n) > 1 ? ' <span style="background:' + SR_.coral + ';color:#ffffff;border-radius:20px;font-size:11px;padding:1px 7px">' + Number(n) + ' lần</span>' : ''; }
+function srH2_(t, sub) {
+  return '<div style="font-family:' + SR_.serif + ';font-size:20px;color:' + SR_.pd + ';margin:24px 0 4px">' + t + '</div>' +
+    (sub ? '<div style="font-size:12.5px;color:' + SR_.mut + ';margin-bottom:6px">' + sub + '</div>' : '');
+}
+
+function srHero_(m, emoji) {
+  const b = Number(m.band), next = isNaN(b) ? '' : Math.min(9, b + 0.5);
+  const pos = isNaN(b) ? 0 : Math.round((b - 4) / 5 * 100), tpos = next ? Math.round((next - 4) / 5 * 100) : pos;
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' + SR_.pd + '"><tr><td style="padding:22px 24px 18px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' +
+    '<td width="104" valign="middle"><div style="width:92px;height:92px;border-radius:46px;background:#ffffff;text-align:center;line-height:92px;font-family:' + SR_.serif +
+    ';font-size:36px;font-weight:bold;color:' + SR_.pd + ';border:6px solid #2bb3a3">' + esc_(srBand_(m.band)) + '</div></td>' +
+    '<td valign="middle" style="padding-left:12px;color:#ffffff;font-family:' + SR_.font + '"><div style="font-size:11px;letter-spacing:3px;color:#9ee6dc">KẾT QUẢ IELTS SPEAKING</div>' +
+    '<div style="font-family:' + SR_.serif + ';font-size:24px;line-height:1.2;margin:2px 0;color:#ffffff">' + esc_(m.student) + '</div>' +
+    '<div style="font-size:13px;color:#cdeee8">' + esc_(m.title + ' · ' + m.cls + (m.date ? ' · ' + m.date : '')) + '</div></td></tr></table>' +
+    (next ? '<div style="margin-top:16px;font-size:12px;color:#cdeee8;font-family:' + SR_.font + '">Hành trình band của em</div>' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr>' +
+      '<td width="' + pos + '%" style="height:10px;background:#2bb3a3;font-size:0;line-height:0">&nbsp;</td>' +
+      '<td width="' + Math.max(1, tpos - pos) + '%" style="height:10px;background:' + SR_.amb + ';font-size:0;line-height:0">&nbsp;</td>' +
+      '<td style="height:10px;background:#1f6b64;font-size:0;line-height:0">&nbsp;</td></tr></table>' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:11px;color:#9ee6dc;margin-top:4px;font-family:' + SR_.font + '"><tr><td>4.0</td>' +
+      '<td align="center" style="color:#ffffff">● Hiện tại <b>' + srBand_(b) + '</b> &nbsp;&nbsp; ⚑ Mục tiêu <b style="color:' + SR_.amb + '">' + next.toFixed(1) + '</b></td><td align="right">9.0</td></tr></table>' : '') +
+    '</td></tr></table>';
+}
+
+function srCritCards_(d, overall, emoji, barW) {
+  const card = c => {
+    const x = SPK_CRIT_VI_[c], cb = (d.criteria[c] || {}).band;
+    const rows = SPK_SUBS_[c].map(s => {
+      const v = bandNum_((d.sub[s[0]] || {}).band);
+      return '<tr><td style="font-size:12px;color:' + SR_.mut + ';padding:3px 6px 3px 0">' + s[1] + '</td><td style="padding:3px 4px">' + srBar_(v, cb, barW) +
+        '</td><td style="font-size:11.5px;font-weight:bold;color:' + srTone_(v, cb) + ';padding:3px 0" align="right">' + srBand_(v) + '</td></tr>';
+    }).join('');
+    return '<td width="50%" valign="top" style="padding:6px"><div style="background:#ffffff;border:1px solid #dbe7e3;border-radius:14px;padding:12px 14px">' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' + (emoji ? '<td style="font-size:20px;width:30px">' + x[3] + '</td>' : '') +
+      '<td><div style="font-size:13.5px;font-weight:bold;color:' + SR_.pd + ';line-height:1.25">' + x[0] + '</div><div style="font-size:10.5px;color:' + SR_.mut + '">' + x[1] + '</div></td>' +
+      '<td align="right" valign="top">' + srBadge_(cb, overall, 14) + '</td></tr></table>' +
+      '<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:8px">' + rows + '</table></div></td>';
+  };
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' + card('FC') + card('LR') + '</tr><tr>' + card('GRA') + card('P') + '</tr></table>';
+}
+
+/** Tiêu chí thành phần thấp nhất (1–2 mục bằng điểm thấp nhất). */
+function srWeakest_(d) {
+  const all = [];
+  Object.keys(SPK_SUBS_).forEach(c => SPK_SUBS_[c].forEach(s => {
+    const v = bandNum_((d.sub[s[0]] || {}).band);
+    if (!isNaN(v)) all.push({ crit: SPK_CRIT_VI_[c][2], name: s[1], v });
+  }));
+  if (!all.length) return [];
+  const min = Math.min.apply(null, all.map(x => x.v));
+  return all.filter(x => x.v === min).slice(0, 2);
+}
+function srFocus_(d) {
+  const w = srWeakest_(d);
+  if (!w.length) return '';
+  return '<div style="background:#fff4e0;border:1px dashed ' + SR_.amb + ';border-radius:14px;padding:12px 16px;font-size:14px;line-height:1.5">' +
+    '<b>Nên luyện trước:</b> ' + w.map(x => x.crit + ' — <b>' + x.name + ' (' + x.v.toFixed(1) + ')</b>').join(' và ') + '.</div>';
+}
+function srQuests_(d) {
+  return (d.priorities || []).slice(0, 3).map((p, k) =>
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0"><tr>' +
+    '<td width="40" valign="top"><div style="width:32px;height:32px;border-radius:16px;background:' + SR_.p + ';color:#ffffff;text-align:center;line-height:32px;font-weight:bold;font-size:15px">' + (k + 1) + '</div></td>' +
+    '<td style="background:' + SR_.mint + ';border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.55"><b style="color:' + SR_.pd + '">' + esc_(p.title) + '</b>' + srCount_(p.count) +
+    (p.sub ? '<div style="font-size:11px;color:' + SR_.mut + '">' + esc_(p.sub) + '</div>' : '') +
+    (p.wrong ? '<div style="margin-top:4px">' + srX_(p.wrong) + ' → ' + srY_(p.right) + '</div>' : '') +
+    (p.detail ? '<div style="margin-top:3px;font-size:13px">' + esc_(p.detail) + '</div>' : '') + '</td></tr></table>').join('');
+}
+function srChat_(a, overall) {
+  return '<div style="font-size:12px;color:' + SR_.mut + ';margin:12px 0 6px">' + esc_(a.part || '') + (a.band !== undefined ? ' · ' + srBadge_(a.band, overall, 11) : '') + ' · <i>' + esc_(a.question || '') + '</i></div>' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="12%"></td><td style="background:#f1f3f2;border-radius:16px 16px 16px 4px;padding:10px 14px;font-size:13.5px;line-height:1.55">' +
+    '<div style="font-size:11px;color:' + SR_.mut + ';margin-bottom:2px">Em đã nói</div>"' + esc_(a.said || '') + '"</td></tr></table>' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr><td style="background:' + SR_.p + ';color:#ffffff;border-radius:16px 16px 4px 16px;padding:10px 14px;font-size:13.5px;line-height:1.55">' +
+    '<div style="font-size:11px;color:#9ee6dc;margin-bottom:2px">Nói thế này hay hơn</div>"' + esc_(a.upgraded || '') + '"</td><td width="12%"></td></tr></table>';
+}
+const SR_TYPES_ = { G: ['Ngữ pháp', SR_.g], V: ['Từ vựng', SR_.v], P: ['Phát âm', SR_.pr] };
+function srScriptCard_(a, overall) {
+  const notes = [];
+  const body = parseMarkedScript_(a.script).map(p => {
+    if (p.text !== undefined) return esc_(p.text);
+    if (p.type === 'F') return '<span style="color:#9aa3a5;text-decoration:line-through;background:#f1f3f3">' + esc_(p.wrong) + '</span>';
+    const t = SR_TYPES_[p.type] || SR_TYPES_.G;
+    notes.push([t, p]);
+    return '<span style="color:' + t[1] + ';text-decoration:line-through">' + esc_(p.wrong) + '</span> ' +
+      (p.right ? '<span style="background:#e3f6ea;color:#11663a;font-weight:bold">' + esc_(p.right) + '</span>' : '') +
+      '<sup style="color:' + t[1] + ';font-weight:bold;font-size:9px">' + notes.length + '</sup>';
+  }).join('');
+  const nl = notes.map((x, i) => '<tr><td style="width:18px;vertical-align:top;color:' + x[0][1] + ';font-weight:bold;font-size:10.5px">' + (i + 1) + '</td>' +
+    '<td style="font-size:11px;padding-bottom:2px"><span style="color:' + x[0][1] + ';font-weight:bold">' + x[0][0] + '</span> · <span style="text-decoration:line-through;color:#9aa3a5">' + esc_(x[1].wrong) +
+    '</span> → <b style="color:#11663a">' + esc_(x[1].right) + '</b>' + (x[1].note ? ' — <span style="color:' + SR_.mut + '">' + esc_(x[1].note) + '</span>' : '') + '</td></tr>').join('');
+  const crit = ['fc', 'lr', 'gra', 'p'].map((k, i) => ['Trôi chảy', 'Từ vựng', 'Ngữ pháp', 'Phát âm'][i] + ' ' + srBand_(a[k])).join(' · ');
+  return '<div style="background:#ffffff;border:1px solid #dbe7e3;border-radius:14px;padding:12px 14px;margin:10px 0;page-break-inside:avoid">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td><span style="font-size:10.5px;font-weight:bold;color:' + SR_.mut + ';letter-spacing:1px">' + esc_(String(a.part || '').toUpperCase()) + '</span>' +
+    '<div style="font-size:13px;font-weight:bold;color:' + SR_.pd + '">' + esc_(a.question || '') + '</div><div style="font-size:10.5px;color:' + SR_.mut + '">' + crit + '</div></td>' +
+    '<td align="right" valign="top">' + srBadge_(a.band, overall, 12) + '</td></tr></table>' +
+    '<div style="font-size:12.5px;line-height:1.9;margin:8px 0 6px;padding:8px 10px;background:#fafcfb;border-left:3px solid #cfe3dd">' + body + '</div>' +
+    (nl ? '<table role="presentation" cellpadding="0" cellspacing="0" width="100%">' + nl + '</table>' : '') + '</div>';
+}
+function srHeat_(v, overall) {
+  const n = Number(v), low = n < overall, high = n > overall;
+  return '<td style="text-align:center;background:' + (isNaN(n) ? '#f1f3f3' : low ? '#fde7c3' : high ? '#c9f0d8' : '#cdeee8') + ';color:' + (low ? '#8a5a00' : high ? '#11663a' : SR_.pd) +
+    ';font-weight:bold;border:2px solid #ffffff;padding:6px 0;font-size:12px">' + srBand_(v) + '</td>';
+}
+
+/** Phiếu nhận xét Speaking (HTML để chuyển thành PDF). m = { student, cls, title, date, band } */
+function speakingReportHtml_(d, m) {
+  const ov = Number(m.band);
+  const cell = 'padding:7px 8px;border-bottom:1px solid #edf2f0;font-size:12px';
+  const subs = Object.keys(SPK_SUBS_).map(c => {
+    const cb = (d.criteria[c] || {}).band;
+    return '<div style="margin-top:12px;font-size:14px;font-weight:bold;color:' + SR_.pd + '">' + SPK_CRIT_VI_[c][0] + ' · ' + srBand_(cb) +
+      ' <span style="font-weight:normal;font-size:11px;color:' + SR_.mut + '">' + SPK_CRIT_VI_[c][1] + '</span></div>' +
+      (d.criteria[c] && d.criteria[c].comment ? '<div style="font-size:12px;color:' + SR_.ink + ';margin:2px 0 2px">' + esc_(d.criteria[c].comment) + '</div>' : '') +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + SPK_SUBS_[c].map(s => {
+        const x = d.sub[s[0]] || {}, v = bandNum_(x.band);
+        return '<tr><td style="padding:6px 0;width:150px;font-size:12.5px"><b>' + s[1] + '</b><div style="font-size:10px;color:' + SR_.mut + '">' + s[2] + '</div></td>' +
+          '<td style="padding:6px 8px;width:160px">' + srBar_(v, cb, 150) + '</td><td style="padding:6px 4px;width:44px">' + srBadge_(v, cb, 11) + '</td>' +
+          '<td style="padding:6px 0;font-size:11.5px;color:' + SR_.mut + '">' + esc_(x.note || '') + '</td></tr>';
+      }).join('') + '</table>';
+  }).join('');
+  const ans = d.answers || [];
+  const heat = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff"><tr style="font-size:10.5px;color:' + SR_.mut + '"><td style="padding:6px 8px">Câu hỏi</td>' +
+    ['Band', 'Trôi chảy', 'Từ vựng', 'Ngữ pháp', 'Phát âm'].map(h => '<td align="center" style="width:58px">' + h + '</td>').join('') + '</tr>' +
+    ans.map(a => '<tr><td style="padding:6px 8px;font-size:11.5px;border-bottom:1px solid #edf2f0"><span style="color:' + SR_.mut + ';font-weight:bold">' + esc_(String(a.part || '').replace(/Part\s*/i, 'P')) + '</span> &nbsp;' + esc_(a.question || '') + '</td>' +
+      srHeat_(a.band, ov) + srHeat_(a.fc, ov) + srHeat_(a.lr, ov) + srHeat_(a.gra, ov) + srHeat_(a.p, ov) + '</tr>').join('') + '</table>';
+  const legend = '<div style="font-size:11.5px;color:' + SR_.mut + ';margin-bottom:4px"><span style="color:' + SR_.g + ';text-decoration:line-through">gạch đỏ</span> lỗi ngữ pháp · ' +
+    '<span style="color:' + SR_.v + ';text-decoration:line-through">gạch tím</span> lỗi từ vựng · <span style="color:' + SR_.pr + ';text-decoration:line-through">gạch cam</span> phát âm · ' +
+    '<span style="background:#e3f6ea;color:#11663a;font-weight:bold">nền xanh</span> cách sửa · <span style="color:#9aa3a5;text-decoration:line-through;background:#f1f3f3">gạch xám</span> lặp từ / ngập ngừng nên bỏ</div>';
+  const errs = (d.errors || []).slice(0, 8);
+  const grp = t => '<tr><td colspan="3" style="padding:6px 8px;background:' + SR_.mint + ';font-size:11px;letter-spacing:1px;color:' + SR_.pd + ';font-weight:bold">' + t + '</td></tr>';
+  const erow = e => '<tr><td style="' + cell + '">' + srX_(e.original) + srCount_(e.count) + '</td><td style="' + cell + '">' + srY_(e.correction) + '</td><td style="' + cell + ';color:' + SR_.mut + '">' + esc_(e.rule || e.explanation || '') + '</td></tr>';
+  const isV = e => /vocab|từ vựng/i.test(String(e.type || ''));
+  const errTable = errs.length ? srH2_('Lỗi lặp lại nhiều lần') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff">' +
+    '<tr style="font-size:10.5px;color:' + SR_.mut + '"><td style="padding:6px 8px;width:32%">Em nói</td><td style="padding:6px 8px;width:30%">Nên nói</td><td style="padding:6px 8px">Quy tắc</td></tr>' +
+    (errs.some(e => !isV(e)) ? grp('NGỮ PHÁP') + errs.filter(e => !isV(e)).map(erow).join('') : '') +
+    (errs.some(isV) ? grp('TỪ VỰNG') + errs.filter(isV).map(erow).join('') : '') + '</table>' : '';
+  const voc = (d.vocabulary || []).slice(0, 5);
+  const vocTable = voc.length ? srH2_('Từ vựng lên level') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff">' + voc.map(v =>
+    '<tr><td style="' + cell + ';width:30%">' + esc_(v.used) + srCount_(v.count) + '</td><td style="' + cell + ';width:30%">→ ' + srY_(v.better) + '</td><td style="' + cell + ';color:' + SR_.mut + '"><i>' + esc_(v.example || '') + '</i></td></tr>').join('') + '</table>' : '';
+  const pron = (d.pronunciation || []).slice(0, 5);
+  const pronBlock = pron.length || d.intonation_tip ? srH2_('Luyện phát âm', 'Đọc to từng từ, chú ý phần được nhắc.') +
+    pron.map(p => '<span style="display:inline-block;background:#ffffff;border:1px solid #cfe3dd;border-radius:20px;padding:4px 10px;margin:3px 4px 3px 0;font-size:12.5px"><b>' + esc_(p.word) + '</b> ' + esc_(p.ipa || '') +
+      (p.note ? ' <span style="color:' + SR_.mut + '">— ' + esc_(p.note) + '</span>' : '') + '</span>').join('') +
+    (d.intonation_tip ? '<div style="font-size:12.5px;margin-top:6px"><b>Ngữ điệu:</b> ' + esc_(d.intonation_tip) + '</div>' : '') : '';
+  const prac = (d.practice || []).slice(0, 4);
+  const pracBlock = prac.length ? srH2_('Bài luyện 15 phút trước buổi sau') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:1.5">' +
+    prac.map(p => '<tr><td width="26" valign="top" style="font-size:15px">☐</td><td style="padding-bottom:6px">' + esc_(p) + '</td></tr>').join('') + '</table>' : '';
+  return '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><style>@page{size:A4;margin:12mm} body{margin:0;font-family:' + SR_.font + ';color:' + SR_.ink + '}</style></head><body>' +
+    srHero_(m, false) +
+    '<div style="padding:14px 10px 0">' + srCritCards_(d, ov, false, 110) + '</div>' +
+    '<div style="padding:10px 16px 0">' + srFocus_(d) + '</div>' +
+    '<div style="padding:0 16px">' + (d.summary ? '<div style="font-size:13px;line-height:1.6;margin-top:14px">' + esc_(d.summary) + '</div>' : '') +
+    srH2_('Điểm từng tiêu chí thành phần', 'Thang 4–9 · <span style="color:' + SR_.amb + '">■</span> nên luyện · <span style="color:' + SR_.p + '">■</span> đạt · <span style="color:' + SR_.ok + '">■</span> điểm mạnh') + subs +
+    ((d.priorities || []).length ? srH2_('3 việc ưu tiên' + (ov ? ' để lên band ' + Math.min(9, ov + 0.5).toFixed(1) : '')) + srQuests_(d) : '') +
+    (ans.length ? srH2_('Bản đồ điểm từng câu', 'Ô vàng: câu cần luyện lại · ô xanh lá: câu làm tốt') + heat : '') +
+    (ans.length ? srH2_('Bài nói của em — chữa trực tiếp', 'Đọc lại từng câu trả lời: lỗi được gạch và sửa ngay trong câu, số nhỏ dẫn tới giải thích bên dưới.') + legend + ans.map(a => srScriptCard_(a, ov)).join('') : '') +
+    ((d.improve || []).length ? srH2_('Cải thiện câu này', 'Các câu điểm thấp nhất, nói lại cho hay hơn mà vẫn giữ ý của em.') + d.improve.slice(0, 3).map(a => srChat_(a, ov)).join('') : '') +
+    errTable + vocTable + pronBlock + pracBlock +
+    '<div style="padding:18px 0 10px;font-size:11px;color:' + SR_.mut + '">' + (d.fromTranscript ? 'Chấm từ bản chép lời: Ngắt nghỉ, Ngập ngừng, Phát âm chỉ là ước lượng. ' : '') +
+    'Nhận xét được hỗ trợ bởi AI và đã được giáo viên xem lại.</div></div></body></html>';
+}
+
+/** Email kết quả Speaking theo thiết kế mới. */
+function speakingEmailHtml_(d, m, teacher, hasPdf) {
+  const ov = Number(m.band), next = isNaN(ov) ? '' : Math.min(9, ov + 0.5).toFixed(1);
+  const first = String(m.student).trim().split(/\s+/).pop();
+  const worst = (d.improve || [])[0];
+  return '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
+    '<body style="margin:0;background:#eef4f2;font-family:' + SR_.font + ';color:' + SR_.ink + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 10px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;background:#f7fbfa;border-radius:16px;border:1px solid #d6e6e1;overflow:hidden">' +
+    '<tr><td>' + srHero_(m, true) + '</td></tr>' +
+    '<tr><td style="padding:18px 24px 4px;font-size:15px;line-height:1.6">Chào <b>' + esc_(first) + '</b> 👋<br>' + esc_(teacher) + ' đã nghe hết bài nói của em. Đây là kết quả' +
+    ((d.priorities || []).length ? ' và <b>' + Math.min(3, d.priorities.length) + ' việc</b> giúp em lên band <b>' + next + '</b> nhanh nhất' : '') + '.</td></tr>' +
+    '<tr><td style="padding:8px 18px 0">' + srCritCards_(d, ov, true, 100) + '</td></tr>' +
+    '<tr><td style="padding:10px 24px 0">' + srFocus_(d).replace('<b>Nên luyện trước:</b>', '🎯 <b>Nên luyện trước:</b>') + '</td></tr>' +
+    ((d.priorities || []).length ? '<tr><td style="padding:0 24px">' + srH2_('🚀 ' + Math.min(3, d.priorities.length) + ' việc ưu tiên') + srQuests_(d) + '</td></tr>' : '') +
+    (worst ? '<tr><td style="padding:0 24px">' + srH2_('🔁 Cải thiện câu này', 'Câu điểm thấp nhất của em, nói lại cho hay hơn mà vẫn giữ ý.') + srChat_(worst, ov) + '</td></tr>' : '') +
+    (hasPdf ? '<tr><td style="padding:22px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d6e6e1;border-radius:14px"><tr>' +
+      '<td style="font-size:26px;width:44px;padding:12px 0 12px 14px">📎</td><td style="padding:12px 14px 12px 6px;font-size:13.5px;line-height:1.55"><b>Phiếu nhận xét đầy đủ (PDF đính kèm)</b><br>' +
+      '<span style="color:' + SR_.mut + '">Bài nói của em được chữa trực tiếp · điểm từng câu · 10 tiêu chí thành phần · từ vựng · phát âm · bài luyện 15 phút</span></td></tr></table></td></tr>' : '') +
+    '<tr><td style="padding:22px 24px 26px;font-size:15px;line-height:1.6">Em đang đi đúng hướng rồi — tập trung vào các việc trên' + (next ? ', buổi sau thầy chờ con số ' + next + ' nhé!' : ' nhé!') + ' 💪<br>' +
+    '<span style="font-family:' + SR_.serif + ';font-size:18px;color:' + SR_.pd + '">' + esc_(teacher) + '</span></td></tr>' +
+    '</table><div style="font-size:12px;color:' + SR_.mut + ';margin-top:10px">Email tự động từ hệ thống bài tập lớp ' + esc_(m.cls) + '.</div></td></tr></table></body></html>';
+}
+
+function speakingMeta_(r, band) {
+  const sent = r[S['Chấm lúc']] instanceof Date ? r[S['Chấm lúc']] : new Date();
+  return { student: String(r[S['Học sinh']]), cls: String(r[S['Lớp']]), title: String(r[S['Bài tập']]).trim(),
+    date: Utilities.formatDate(sent, Session.getScriptTimeZone(), 'dd/MM/yyyy'), band: band !== '' && band !== null && band !== undefined ? Number(band) : NaN };
+}
+
+/** Email + phiếu PDF cho bài Speaking có dữ liệu chấm chi tiết; null nếu không có (dùng email cũ). */
+function speakingMail_(r, cfg) {
+  const d = loadSpeakingData_(r);
+  if (!d) return null;
+  const teacher = cfg.teacherName || 'Thầy/cô';
+  const band = r[S['Band']] !== '' && r[S['Band']] !== null ? r[S['Band']] : d.overall;
+  const m = speakingMeta_(r, band);
+  let pdf = null;
+  try {
+    pdf = Utilities.newBlob(speakingReportHtml_(d, m), MimeType.HTML, 'report.html').getAs(MimeType.PDF)
+      .setName('Phieu nhan xet Speaking - ' + m.title + '.pdf');
+  } catch (e) { log_('Lỗi dựng phiếu PDF Speaking', (e.stack || e.message) + ' — gửi kèm file nhận xét Google Doc'); }
+  const subject = '[Kết quả] ' + m.title + ' – Speaking' + (isNaN(m.band) ? '' : ': Band ' + srBand_(m.band));
+  const text = ['Chào ' + m.student + ',', '', teacher + ' gửi em kết quả bài ' + m.title + ' – Speaking (' + m.cls + ').', 'Band: ' + srBand_(m.band)]
+    .concat(Object.keys(SPK_SUBS_).map(c => '- ' + SPK_CRIT_VI_[c][0] + ': ' + srBand_((d.criteria[c] || {}).band)))
+    .concat((d.priorities || []).length ? ['', 'Việc ưu tiên:'].concat(d.priorities.slice(0, 3).map((p, k) => (k + 1) + '. ' + p.title)) : [])
+    .concat(['', 'Phiếu nhận xét đầy đủ trong file PDF đính kèm.', '', 'Cố gắng lên nhé!', teacher]).join('\n');
+  return { subject, html: speakingEmailHtml_(d, m, teacher, !!pdf), text, pdf };
+}
+
+/** Chạy từ trình chỉnh sửa: dựng phiếu PDF Speaking mẫu (dữ liệu minh hoạ) vào thư mục nhận xét để xem thử bố cục sau khi Google chuyển HTML sang PDF. */
+function xemThuPhieuSpeaking() {
+  const d = applySubBands_(JSON.parse(SPEAKING_SAMPLE_JSON_));
+  const m = { student: 'Học sinh mẫu', cls: 'Lớp mẫu', title: 'Bài mẫu', date: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy'), band: 5.5 };
+  const pdf = Utilities.newBlob(speakingReportHtml_(d, m), MimeType.HTML, 'report.html').getAs(MimeType.PDF).setName('Xem thu phieu Speaking.pdf');
+  const f = feedbackFolder_(getConfig_()).createFile(pdf);
+  console.log('Phiếu mẫu: ' + f.getUrl());
+  return f.getUrl();
+}
+const SPEAKING_SAMPLE_JSON_ = "{\"sub\": {\"pauses\": {\"band\": 6, \"note\": \"Ít khoảng dừng dài; Part 2 nói liền mạch gần 2 phút.\"}, \"micro_pauses\": {\"band\": 5, \"note\": \"Hay lặp từ khi nghĩ: \\\"experience experience\\\", \\\"in in in\\\" (khoảng 15 lần).\"}, \"linkers\": {\"band\": 5, \"note\": \"\\\"Out of result\\\" (sai) lặp 7 lần; chủ yếu so / because.\"}, \"development\": {\"band\": 6, \"note\": \"Có lý do và ví dụ ở hầu hết câu Part 3.\"}, \"lex_range\": {\"band\": 6, \"note\": \"Đủ từ cho mạng xã hội, văn hoá, môi trường.\"}, \"less_common\": {\"band\": 5, \"note\": \"Ít collocation; \\\"interesting\\\" lặp 9 lần.\"}, \"gram_range\": {\"band\": 5.5, \"note\": \"Có câu phức với because / when / if.\"}, \"accuracy\": {\"band\": 4.5, \"note\": \"Lỗi chia động từ, số nhiều, -ed/-ing lặp lại.\"}, \"mispronunciation\": {\"band\": 5.5, \"note\": \"Đa số từ rõ; vài từ thành từ khác (realise → release).\"}, \"endings\": {\"band\": 4.5, \"note\": \"Hay mất /s/, /t/, /d/: helps, videos, watched.\"}}, \"criteria\": {\"FC\": {\"comment\": \"Nói được dài, đủ ý; còn lặp từ nhiều.\"}, \"LR\": {\"comment\": \"Từ theo chủ đề tốt; lặp từ đơn giản.\"}, \"GRA\": {\"comment\": \"Có câu phức; lỗi cơ bản lặp lại.\"}, \"P\": {\"comment\": \"Nghe hiểu được; hay mất âm cuối.\"}}, \"summary\": \"Em trả lời đủ ý và nói được dài; để lên 6.0 cần sửa các lỗi ngữ pháp cơ bản lặp lại và giữ âm cuối.\", \"strengths\": [\"Trả lời đủ ý, có lý do và ví dụ.\"], \"priorities\": [{\"title\": \"\\\"Out of result\\\" → \\\"As a result\\\"\", \"count\": 7, \"sub\": \"Phương tiện liên kết\", \"wrong\": \"Out of result\", \"right\": \"As a result\"}, {\"title\": \"Chia động từ với chủ ngữ số ít\", \"count\": 6, \"sub\": \"Độ chính xác\", \"wrong\": \"It also help\", \"right\": \"It also helps\"}, {\"title\": \"Giữ âm cuối /s/, /t/, /d/\", \"count\": 0, \"sub\": \"Âm cuối\", \"detail\": \"Đọc rõ: helps · videos · watched · talked.\"}], \"answers\": [{\"part\": \"Part 1\", \"question\": \"What kind of news are you most interested in? Why?\", \"band\": 5, \"fc\": 5.5, \"lr\": 5, \"gra\": 4.5, \"p\": 5, \"script\": \"I [[am not interesting in=>am mostly interested in|G: Cảm xúc của người dùng -ed.]] entertainment and [[education new=>educational news|V: news luôn có -s; education → educational.]]. This is because I enjoy learning about famous people, new trends, and interesting things [[happened happening=>happening|G: Mệnh đề rút gọn chủ động: V-ing.]] around the world.\"}, {\"part\": \"Part 1\", \"question\": \"Have you ever tried to spend a whole day without your phone?\", \"band\": 5.5, \"fc\": 5.5, \"lr\": 5.5, \"gra\": 5, \"p\": 5.5, \"script\": \"No, [[I have=>|F:]] [[I not have=>I haven't|G: Phủ định hiện tại hoàn thành: haven't.]]. I think it would be difficult because I use my phone for studying and keeping in touch with my friends.\"}, {\"part\": \"Part 3\", \"question\": \"What problems can tourists have if they don't know the local customs?\", \"band\": 5, \"fc\": 5, \"lr\": 5.5, \"gra\": 4.5, \"p\": 5, \"script\": \"[[Tourist=>Tourists|G: Danh từ đếm được số nhiều.]] may have some [[problem=>problems|G: some + danh từ số nhiều.]] if they don't know the local custom. So visitor may [[accident=>accidentally|G: Bổ nghĩa cho động từ: trạng từ.]] behave in [[in in=>|F:]] [[polite=>an impolite|V: Nghĩa ngược.]] way. [[Out of result=>As a result|V: Cụm cố định chỉ kết quả.]], tourists may make local people feel uncomfortable.\"}], \"improve\": [{\"part\": \"Part 3\", \"question\": \"What problems can tourists have if they don't know the local customs?\", \"band\": 5, \"said\": \"So visitor may accident behave in in in polite way. Out of result, tourist may make local people feel uncomfortable.\", \"upgraded\": \"Tourists might accidentally behave in an impolite way — for example, wearing shoes inside a Japanese home. As a result, local people may feel uncomfortable.\"}], \"errors\": [{\"original\": \"It also help · the video show\", \"correction\": \"helps · shows\", \"type\": \"Grammar\", \"rule\": \"Chủ ngữ số ít → động từ thêm -s.\", \"count\": 6}, {\"original\": \"Out of result\", \"correction\": \"As a result\", \"type\": \"Vocabulary\", \"rule\": \"Cụm cố định chỉ kết quả.\", \"count\": 7}], \"vocabulary\": [{\"used\": \"interesting\", \"count\": 9, \"better\": \"fascinating · eye-opening\", \"example\": \"It was an eye-opening piece of news.\"}], \"pronunciation\": [{\"word\": \"helps\", \"ipa\": \"/helps/\", \"note\": \"giữ /s/\"}, {\"word\": \"realise\", \"ipa\": \"/ˈrɪə.laɪz/\", \"note\": \"khác release\"}], \"intonation_tip\": \"Nhấn từ khoá: \\\"I think travelling is the best way…\\\", hạ giọng cuối câu.\", \"practice\": [\"Ghi âm lại 3 câu ở mục Cải thiện câu này.\", \"Nói 5 câu chủ ngữ số ít + động từ thêm -s.\", \"Viết 3 câu bắt đầu bằng As a result và đọc to.\"]}";
+
+// ---- File Google Doc để thầy xem khi duyệt (bản gọn của phiếu) ----
+function richPara_(body, segs) {
+  const parts = segs.filter(x => x && x.t !== undefined && x.t !== null && String(x.t) !== '');
+  const p = body.appendParagraph(parts.map(x => String(x.t)).join('') || ' ');
+  const tx = p.editAsText();
+  let at = 0;
+  parts.forEach(x => {
+    const n = String(x.t).length;
+    if (x.b) tx.setBold(at, at + n - 1, true);
+    if (x.i) tx.setItalic(at, at + n - 1, true);
+    if (x.s) tx.setStrikethrough(at, at + n - 1, true);
+    if (x.c) tx.setForegroundColor(at, at + n - 1, x.c);
+    at += n;
+  });
+  return p;
+}
+function writeSpeakingReviewDoc_(body, r, d, overall) {
+  const H2 = DocumentApp.ParagraphHeading.HEADING2;
+  body.appendParagraph('[' + r[S['Lớp']] + '] ' + r[S['Bài tập']] + ' - ' + r[S['Học sinh']]).setHeading(DocumentApp.ParagraphHeading.TITLE);
+  body.appendParagraph('Speaking — Band tổng: ' + overall).setHeading(H2);
+  if (d.summary) body.appendParagraph(String(d.summary));
+  const rows = [['Tiêu chí', 'Band', 'Tiêu chí thành phần']];
+  Object.keys(SPK_SUBS_).forEach(c => rows.push([SPK_CRIT_VI_[c][0], srBand_((d.criteria[c] || {}).band),
+    SPK_SUBS_[c].map(s => s[1] + ' ' + srBand_(bandNum_((d.sub[s[0]] || {}).band)) + ((d.sub[s[0]] || {}).note ? ' — ' + d.sub[s[0]].note : '')).join('\n')]));
+  styleDocTable_(body.appendTable(rows));
+  if ((d.priorities || []).length) {
+    body.appendParagraph('Việc ưu tiên').setHeading(H2);
+    d.priorities.slice(0, 3).forEach((p, k) => richPara_(body, [{ t: (k + 1) + '. ' + p.title + (Number(p.count) > 1 ? ' (' + p.count + ' lần)' : ''), b: true },
+      { t: p.wrong ? '  ' + p.wrong : '', s: true, c: SR_.coral }, { t: p.wrong ? ' → ' : '' }, { t: p.right || '', b: true, c: SR_.ok }]));
+  }
+  body.appendParagraph('Bài nói — chữa trực tiếp').setHeading(H2);
+  (d.answers || []).forEach(a => {
+    richPara_(body, [{ t: (a.part ? a.part + ' · ' : '') + (a.question || ''), b: true, c: SR_.pd },
+      { t: '   Band ' + srBand_(a.band) + ' (FC ' + srBand_(a.fc) + ', LR ' + srBand_(a.lr) + ', GRA ' + srBand_(a.gra) + ', P ' + srBand_(a.p) + ')', c: SR_.mut }]);
+    richPara_(body, parseMarkedScript_(a.script).reduce((acc, p) => {
+      if (p.text !== undefined) acc.push({ t: p.text });
+      else if (p.type === 'F') acc.push({ t: p.wrong, s: true, c: '#9aa3a5' });
+      else acc.push({ t: p.wrong, s: true, c: (SR_TYPES_[p.type] || SR_TYPES_.G)[1] }, { t: p.right ? ' ' + p.right : '', b: true, c: SR_.ok },
+        { t: p.note ? ' [' + p.note + ']' : '', i: true, c: SR_.mut });
+      return acc;
+    }, []));
+  });
+  if ((d.improve || []).length) {
+    body.appendParagraph('Cải thiện câu này').setHeading(H2);
+    d.improve.slice(0, 3).forEach(a => {
+      richPara_(body, [{ t: (a.part ? a.part + ' · ' : '') + (a.question || ''), b: true }]);
+      richPara_(body, [{ t: 'Em nói: ', c: SR_.mut }, { t: a.said || '', i: true }]);
+      richPara_(body, [{ t: 'Nâng cấp: ', c: SR_.mut }, { t: a.upgraded || '', c: SR_.ok }]);
+    });
+  }
+  body.appendParagraph('Học sinh nhận phiếu PDF thiết kế đầy đủ (từ vựng, phát âm, bài luyện) kèm email khi thầy duyệt gửi.').setItalic(true).editAsText().setFontSize(9);
+}
 
 // ---- Hiệu chỉnh chấm Speaking: bài thầy đã duyệt làm mẫu + độ lệch AI so với thầy ----
 const SPK_HEADERS = ['Submission ID', 'Lớp', 'Bài tập', 'Học sinh', 'Chấm lúc', 'AI FC', 'AI LR', 'AI GRA', 'AI P', 'AI Band', 'Band thầy', 'Bản chép lời', 'Dùng làm mẫu', 'Duyệt lúc'];
@@ -2713,6 +3144,11 @@ function writeFeedbackDoc_(r, skill, crit, res, overall, cfg) {
   if (!doc) {
     doc = DocumentApp.create(title);
     DriveApp.getFileById(doc.getId()).moveTo(feedbackFolder_(cfg));
+  }
+  if (/^Speaking/.test(skill) && isDetailedSpeaking_(res)) {
+    writeSpeakingReviewDoc_(doc.getBody(), r, res, overall);
+    doc.saveAndClose();
+    return doc.getUrl();
   }
   const vi = /việt/i.test(cfg.lang);
   const L = vi
@@ -6264,7 +6700,9 @@ function sendApprovedFeedback_() {
       catch (e) { /* gửi không đính kèm */ }
     }
     if (String(r[S['Kỹ năng']]) === 'Speaking') { try { recordSpeakingFinal_(r); } catch (e) { /* bỏ qua */ } }
-    const mail = feedbackEmail_(r, cfg, attachments.length > 0);
+    let mail = String(r[S['Kỹ năng']]) === 'Speaking' ? speakingMail_(r, cfg) : null;
+    if (mail && mail.pdf) attachments.splice(0, attachments.length, mail.pdf);
+    if (!mail) mail = feedbackEmail_(r, cfg, attachments.length > 0);
     MailApp.sendEmail({
       to: r[S['Email']], subject: mail.subject, body: mail.text, htmlBody: mail.html,
       attachments, name: cfg.teacherName || undefined,
