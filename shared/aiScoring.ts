@@ -190,6 +190,8 @@ export interface BackupAi {
   keyUrl: string;
   /** Reads the Task 1 chart image. */
   vision: boolean;
+  /** A second model of the same service, used instead when the essay has an image (it reads images). */
+  visionModel?: string;
   /** How to get the key, for the Settings page. */
   keyHint?: string;
 }
@@ -208,6 +210,8 @@ export const BACKUP_AIS: BackupAi[] = [
     keyProp: 'GROQ_API_KEY',
     keyUrl: 'https://console.groq.com/keys',
     vision: false,
+    // Groq's image model (console.groq.com/docs/vision, checked 09/12/2026): Task 1 charts, handwriting
+    visionModel: 'qwen/qwen3.8-27b',
   },
   {
     id: 'cohere',

@@ -61,6 +61,7 @@ test('the teacher assigns Task 1 + Task 2 as one full test', async ({ page }) =>
   const cards = page.getByTestId('web-assignment');
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText('Web Writing');
+  await expect(cards.first()).toContainText('IELTS 5'); // the class it was given to
   await expect(cards.first()).toContainText('chưa làm');
   await page.screenshot({ path: 'test-results/overview-web-assignments.png', fullPage: true });
   await cards

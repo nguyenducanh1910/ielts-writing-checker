@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-08.1';
+const CLASSROOM_VERSION = '2026-12-09.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2103,15 +2103,25 @@ function groqTranscribe_(key, part) {
 }
 
 /** undefined: không dùng được Groq (chưa có khoá, có ảnh/PDF, lỗi…). */
+/** Model đọc ảnh của Groq (dùng chung khoá Groq; xem console.groq.com/docs/vision). */
+const GROQ_VISION_MODEL_ = 'qwen/qwen3.8-27b';
+const GROQ_VISION_MAX_IMAGES_ = 3;
+const GROQ_VISION_MAX_B64_ = 4 * 1024 * 1024;
+
 function callGroq_(parts) {
   const key = PropertiesService.getScriptProperties().getProperty('GROQ_API_KEY');
   if (!key || GROQ_DOWN_) return undefined;
   const texts = [];
+  const images = [];
   let audio = false;
   try {
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
       if (p.text !== undefined) { texts.push(String(p.text)); continue; }
+      if (p.inline_data && /^image\/(jpeg|png|webp|gif)$/i.test(p.inline_data.mime_type)) {
+        images.push(p.inline_data);
+        continue;
+      }
       if (p.inline_data && /^audio\//.test(p.inline_data.mime_type)) {
         const t = groqTranscribe_(key, p);
         if (t === undefined) return undefined;
@@ -2119,14 +2129,24 @@ function callGroq_(parts) {
         audio = true;
         continue;
       }
-      return undefined; // ảnh, PDF, video: Groq không đọc được ở đây
+      return undefined; // PDF, video: Groq không đọc được ở đây
+    }
+    // Ảnh (bài viết tay, biểu đồ): model đọc ảnh của Groq, tối đa 3 ảnh và khoảng 4 MB mỗi lần gửi
+    if (images.length) {
+      const size = images.reduce((n, im) => n + String(im.data).length, 0);
+      if (images.length > GROQ_VISION_MAX_IMAGES_ || size > GROQ_VISION_MAX_B64_) return undefined;
     }
     if (audio) texts.unshift('NOTE: You cannot hear the recording; you only have an automatic transcript. Copy it into "transcript". Judge Pronunciation cautiously from the transcript (unclear or garbled words suggest pronunciation problems) and say in the Pronunciation comment that it was judged from the transcript.');
-    for (let mi = 0; mi < GROQ_MODELS_.length; mi++) {
-      const model = GROQ_MODELS_[mi];
+    const models = images.length ? [GROQ_VISION_MODEL_] : GROQ_MODELS_;
+    const content = images.length
+      ? [{ type: 'text', text: texts.join('\n\n') }].concat(images.map(im =>
+        ({ type: 'image_url', image_url: { url: 'data:' + im.mime_type + ';base64,' + im.data } })))
+      : texts.join('\n\n');
+    for (let mi = 0; mi < models.length; mi++) {
+      const model = models[mi];
       const resp = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + key },
-        payload: JSON.stringify({ model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: texts.join('\n\n') }] }),
+        payload: JSON.stringify({ model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [{ role: 'user', content }] }),
         muteHttpExceptions: true,
       });
       const code = resp.getResponseCode();
@@ -2150,7 +2170,7 @@ function callGroq_(parts) {
 }
 
 // ---- AI dự phòng (03/12): Cohere, OpenRouter — API chuẩn OpenAI, không cần thẻ ngân hàng ----
-// Không nghe được ghi âm: dùng bản chép lời Whisper của Groq (cần khoá Groq). Chưa AI dự phòng nào đọc ảnh.
+// Không nghe được ghi âm: dùng bản chép lời Whisper của Groq (cần khoá Groq). Ảnh: chỉ Groq đọc (GROQ_VISION_MODEL_).
 // GitHub Models đã gỡ (04/12): từ máy chủ Google chỉ nhận về "OK", yêu cầu không tới được GitHub.
 const OPENAI_COMPAT_AIS_ = [
   { id: 'cohere', name: 'Cohere', prop: 'COHERE_API_KEY', model: 'command-a-03-2025', vision: false,
@@ -4618,11 +4638,22 @@ function rlAfterDeadline_(opts) {
         cw, skill, k, key: keys[src.keyCode], info: info[src.keyCode] || {},
         scale: (cwData_(cw).scales || {})[k] || [], formUrl: src.formUrl,
       };
+      // Không có gì đổi trong bài nộp của phần này kể từ lần xem trước: khỏi mở lại Form (mỗi lần mở mất vài
+      // chục giây; 08/12 bước này mất 150–220s mỗi lượt dù không có gì để gửi). Vẫn xem lại sau RL_RECHECK_MS.
+      const fp = rlFingerprint_(subT, cw, skill);
+      const chk = (cwData_(cw).rlCheck || {})[k];
+      if (!opts.analyzeNow && chk && chk.fp === fp && now - chk.at < RL_RECHECK_MS) continue;
       try {
         if (cfg.autoSendRL && !opts.analyzeNow) sendRLResults_(subT, ctx, bands, formCache, cfg, st);
         if ((cfg.itemAnalysis || opts.analyzeNow) && src.formUrl) {
           const a = analyzeItems_(cwT, ci, ctx, subT, formCache, cfg, !opts.analyzeNow);
           if (a) st.analyzed.push(a);
+        }
+        if (!timeUp_()) {
+          const d = cwData_(cwT.rows[ci]);
+          d.rlCheck = d.rlCheck || {};
+          d.rlCheck[k] = { fp: rlFingerprint_(subT, cwT.rows[ci], skill), at: Date.now() };
+          saveCwData_(cwT, ci, d);
         }
       } catch (e) {
         log_('Lỗi gửi kết quả/phân tích ' + cw[C['Tiêu đề']] + ' - ' + skill, e.stack || e.message);
@@ -4637,6 +4668,25 @@ function rlAfterDeadline_(opts) {
   if (st.notes.length) parts.push('Lỗi: ' + st.notes.join('; '));
   if (opts.analyzeNow && !st.analyzed.length) parts.push('Chưa có bài nào để phân tích (cần bài có Form + đáp án và có HS đã làm).');
   return parts.join('\n');
+}
+
+/** Sau bao lâu thì xem lại một phần R/L dù bài nộp không đổi (HS có thể sửa câu trả lời trên Form). */
+const RL_RECHECK_MS = 6 * 3600e3;
+
+/** Dấu vết bài nộp của một phần R/L: đổi khi có HS nộp, chấm, gửi kết quả hoặc đổi trạng thái. */
+function rlFingerprint_(subT, cw, skill) {
+  const cwId = String(cw[C['CourseWork ID']]);
+  const parts = [];
+  subT.rows.forEach(r => {
+    if (String(r[S['CourseWork ID']]) !== cwId || String(r[S['Kỹ năng']]) !== skill) return;
+    const t = r[S['Nộp lúc']];
+    parts.push([r[S['Email']], r[S['Trạng thái']], t instanceof Date ? t.getTime() : t,
+      r[S['Trạng thái chấm']], r[S['Đã gửi lúc']] ? 1 : 0].join('|'));
+  });
+  const str = parts.sort().join('\n');
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return parts.length + ':' + (h >>> 0).toString(36);
 }
 
 /** Gửi email kết quả cho HS đã làm phần R/L này và chưa được gửi. */
@@ -6527,10 +6577,26 @@ function indexBy_(rows, col) {
   return m;
 }
 
+/** Lỗi tạm thời của Google (máy chủ bận, quá tải, hết thời gian chờ): thử lại sau vài giây là được. */
+const TRANSIENT_RE_ = /internal error|backend error|service (is )?unavailable|temporarily|try again|timed? ?out|deadline exceeded|rate limit|quota exceeded for quota metric|too many requests|\b(429|500|502|503|504)\b|empty response|address unavailable/i;
+
+/** Gọi fn; gặp lỗi tạm thời thì đợi rồi thử lại (tối đa 3 lần). Lỗi khác (thiếu quyền, không tìm thấy…) báo ngay. */
+function withRetry_(fn, waits) {
+  waits = waits || [2000, 6000];
+  for (let attempt = 0; ; attempt++) {
+    try { return fn(); }
+    catch (e) {
+      if (attempt >= waits.length || !TRANSIENT_RE_.test(String(e && e.message || e))) throw e;
+      Utilities.sleep(waits[attempt]);
+    }
+  }
+}
+
 function listAll_(fetchPage, key) {
   let out = [], token;
   do {
-    const res = fetchPage(token) || {};
+    const tok = token;
+    const res = withRetry_(() => fetchPage(tok)) || {};
     out = out.concat(res[key] || []);
     token = res.nextPageToken;
   } while (token);

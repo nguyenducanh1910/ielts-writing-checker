@@ -272,10 +272,17 @@ export function formatForEmail(ctx: Ctx, iso: string, timeZone: string): string 
 }
 
 function adminList(ctx: Ctx) {
+  const classLabel = new Map(ctx.db.all('Classes').map((c) => [c.id, c.label]));
   return ctx.db
     .all('Assignments')
     .map((a) => {
       const students = assignedStudents(ctx, a);
+      // Classes the assignment goes to: the chosen classes, plus those of students added one by one
+      const classes = [
+        ...new Set([...classIds(a), ...students.map((s) => s.class)].filter(Boolean)),
+      ]
+        .map((id) => classLabel.get(id) ?? '')
+        .filter(Boolean);
       const counts: Record<AssignmentStudentStatus, number> = {
         not_started: 0,
         in_progress: 0,
@@ -293,6 +300,7 @@ function adminList(ctx: Ctx) {
         timeLimitMinutes: num(a.time_limit_minutes),
         createdAt: a.created_at,
         students: students.length,
+        classes,
         counts,
       };
     })

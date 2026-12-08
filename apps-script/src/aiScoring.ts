@@ -168,14 +168,23 @@ export function backupAis(ctx: Ctx): Array<BackupAi & { model: string }> {
  * Gemini could not score (overloaded, quota, bad JSON): the backup AIs try in turn, each once (with one
  * "resend the JSON" when the reply does not parse). The first readable draft wins.
  */
-function scoreWithBackups(
+export function scoreWithBackups(
   svc: Services,
   backups: Array<BackupAi & { model: string }>,
   system: string,
   firstTurn: { role: 'user'; text: string; image: AiImage | null },
   failures: string[],
 ): { name: string; model: string; text: string; draft: ClaudeDraft; usage: AiUsage } | null {
-  for (const b of backups) {
+  // With a chart image, the AIs that can read it go first (Groq's image model before the others).
+  const ordered = firstTurn.image
+    ? [
+        ...backups.filter((b) => b.vision || b.visionModel),
+        ...backups.filter((b) => !b.vision && !b.visionModel),
+      ]
+    : backups;
+  for (const b0 of ordered) {
+    const useVision = Boolean(firstTurn.image && !b0.vision && b0.visionModel);
+    const b = useVision ? { ...b0, model: b0.visionModel!, vision: true } : b0;
     const read = readOpenAiResponse(b.name);
     const req = (turns: Parameters<typeof openAiRequestBody>[0]['turns']): HttpRequest => ({
       url: b.url,
@@ -835,8 +844,16 @@ function settingsView(ctx: Ctx) {
   const cfg = aiConfig(ctx);
   const latest = latestJobs(ctx);
   const counts = { queued: 0, running: 0, done: 0, failed: 0 };
-  for (const j of latest.values())
-    if (j.status in counts) counts[j.status as keyof typeof counts]++;
+  for (const [essayId, j] of latest) {
+    if (!(j.status in counts)) continue;
+    // A failure only counts while the essay still waits for scoring: once the teacher has sent the
+    // score (or withdrew the essay) it needs no AI any more (09/12: "33 lỗi" were all such essays).
+    if (j.status === 'failed') {
+      const e = ctx.db.byId('Essays', essayId);
+      if (!e || e.withdrawn_at || (e.status !== 'pending' && e.status !== 'in_review')) continue;
+    }
+    counts[j.status as keyof typeof counts]++;
+  }
   return {
     hasGeminiKey: cfg.hasGeminiKey,
     geminiModel: cfg.geminiModel,
@@ -857,7 +874,7 @@ function settingsView(ctx: Ctx) {
       hasKey: Boolean(ctx.svc.props[b.keyProp]),
       model: setting(ctx, `ai_backup_model_${b.id}`, '') || b.defaultModel,
       defaultModel: b.defaultModel,
-      vision: b.vision,
+      vision: b.vision || Boolean(b.visionModel),
       keyHint: b.keyHint ?? '',
     })),
   };

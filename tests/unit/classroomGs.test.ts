@@ -959,6 +959,90 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(formOpens).toBe(0);
   });
 
+  it('skips an R/L part whose submissions have not changed since the last look', () => {
+    const gs = load();
+    const { S, C } = gs.__;
+    const cw: unknown[] = new Array(25).fill('');
+    cw[C['CourseWork ID']] = 'cw1';
+    cw[C['Tiêu đề']] = 'L29 LS';
+    cw[C['Kỹ năng']] = 'Listening';
+    cw[C['Chấm tự động']] = true;
+    // A Date of the script's own realm (instanceof Date is checked)
+    cw[C['Hạn nộp']] = vm.runInContext(`new Date(${Date.now() - 5 * 3600e3})`, gs);
+    cw[C['Mã đáp án']] = 'K1';
+    cw[C['Form URL']] = 'https://docs.google.com/forms/d/x/edit';
+    cw[C['Dữ liệu bài (JSON)']] = JSON.stringify({ info: { L: true } });
+    const sub: unknown[] = new Array(25).fill('');
+    sub[S['CourseWork ID']] = 'cw1';
+    sub[S['Kỹ năng']] = 'Listening';
+    sub[S['Email']] = 'hs@example.com';
+    sub[S['Trạng thái']] = 'Đã nộp';
+    sub[S['Trạng thái chấm']] = 'Đã chấm';
+    const cwT = { rows: [cw], sh: { getRange: () => ({ setValue: () => undefined }) } };
+    const subT = { rows: [sub], sh: {} };
+    gs.ensureConfigRows_ = () => undefined;
+    gs.getConfig_ = () => ({ autoSendRL: true, itemAnalysis: true, rlDelayH: 0, days: 14 });
+    gs.readTable_ = (name: string) => (name === gs.__.SH.CW ? cwT : subT);
+    gs.loadAnswerKeys_ = () => ({ K1: { 1: ['a'] } });
+    gs.loadBands_ = () => ({});
+    gs.loadKeyInfo_ = () => ({});
+    gs.timeUp_ = () => false;
+    let looks = 0;
+    gs.sendRLResults_ = () => {
+      looks++;
+    };
+    gs.analyzeItems_ = () => '';
+    gs.rlAfterDeadline_({});
+    expect(looks).toBe(1);
+    // Nothing changed: the Form is not opened again
+    gs.rlAfterDeadline_({});
+    expect(looks).toBe(1);
+    // A new submission: looked at again
+    const sub2 = sub.slice();
+    sub2[S['Email']] = 'hs2@example.com';
+    subT.rows.push(sub2);
+    gs.rlAfterDeadline_({});
+    expect(looks).toBe(2);
+    // After RL_RECHECK_MS it is looked at again even without changes
+    const d = JSON.parse(String(cw[C['Dữ liệu bài (JSON)']]));
+    d.rlCheck.L.at -= 7 * 3600e3;
+    cw[C['Dữ liệu bài (JSON)']] = JSON.stringify(d);
+    gs.rlAfterDeadline_({});
+    expect(looks).toBe(3);
+    // The teacher's "analyse now" always runs
+    gs.rlAfterDeadline_({ analyzeNow: true });
+  });
+
+  it('retries a Google Classroom page after a temporary error, but not a permission error', () => {
+    const waits: number[] = [];
+    const gs = load({ Utilities: { sleep: (ms: number) => waits.push(ms) } });
+    let calls = 0;
+    const out = gs.listAll_((tok?: string) => {
+      calls++;
+      if (calls === 1)
+        throw new Error(
+          'API call to classroom.courses.students.list failed with error: Internal error encountered.',
+        );
+      return tok ? { students: [{ id: 2 }] } : { students: [{ id: 1 }], nextPageToken: 'p2' };
+    }, 'students');
+    expect(out.map((x: { id: number }) => x.id)).toEqual([1, 2]);
+    expect(calls).toBe(3);
+    expect(waits).toEqual([2000]);
+    expect(() =>
+      gs.listAll_(() => {
+        throw new Error('The caller does not have permission');
+      }, 'students'),
+    ).toThrow(/permission/);
+    expect(waits).toEqual([2000]);
+    // Still failing after 3 tries: the error is reported
+    expect(() =>
+      gs.listAll_(() => {
+        throw new Error('Service unavailable');
+      }, 'students'),
+    ).toThrow(/unavailable/);
+    expect(waits).toEqual([2000, 2000, 6000]);
+  });
+
   it('reads Google Form answers once, then only the new responses', () => {
     const store: Record<string, string> = {};
     const item = (id: number, title: string) => ({
@@ -1745,6 +1829,38 @@ describe('class system code (classroom/Code.gs)', () => {
     ]);
     // Backup AIs cannot read an uploaded file: they do not grade it instead of Gemini
     expect(gs.callBackupAi_(res.parts)).toBeUndefined();
+  });
+
+  it('Groq reads a handwritten page with its vision model when Gemini cannot', () => {
+    const props = memoryProps({ GROQ_API_KEY: 'gsk_x' });
+    const sent: any[] = [];
+    const gs = load({
+      PropertiesService: props.service,
+      UrlFetchApp: {
+        fetch: (_url: string, opts: { payload: string }) => {
+          sent.push(JSON.parse(opts.payload));
+          return {
+            getResponseCode: () => 200,
+            getContentText: () =>
+              JSON.stringify({ choices: [{ message: { content: '{"band": 6}' } }] }),
+          };
+        },
+      },
+    });
+    const img = { inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } };
+    expect(gs.callGroq_([{ text: 'Grade this page.' }, img])).toEqual({ band: 6 });
+    expect(sent[0].model).toBe('qwen/qwen3.8-27b');
+    expect(sent[0].messages[0].content).toEqual([
+      { type: 'text', text: 'Grade this page.' },
+      { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+    ]);
+    // Too many pages for one request: left for Gemini
+    expect(gs.callGroq_([{ text: 'x' }, img, img, img, img])).toBeUndefined();
+    // A PDF is still not read
+    expect(
+      gs.callGroq_([{ text: 'x' }, { inline_data: { mime_type: 'application/pdf', data: 'AA' } }]),
+    ).toBeUndefined();
+    expect(sent).toHaveLength(1);
   });
 
   it('a backup AI that redirects is asked again by POST at the new address', () => {

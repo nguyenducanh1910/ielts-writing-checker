@@ -91,15 +91,18 @@ Answer", bỏ dòng "Number of words" khỏi bài làm · `2026-12-03.4` nút "C
 khoá nhập ở menu "4. Khoá AI dự phòng") · `2026-12-03.7` gỡ Mistral ở cả hai hệ thống (gói Free không còn API miễn phí);
 `2026-12-04.1` gỡ GitHub Models ở cả hai hệ thống: gọi từ Apps Script luôn nhận
 200 `text/plain` "OK" không có header của GitHub (bị chặn trước khi tới GitHub; không phải lỗi token, không phải
-chuyển hướng), địa chỉ cũ `models.inference.ai.azure.com` đã mất DNS. Chưa AI dự phòng nào đọc ảnh Task 1. · `2026-12-06.1` đề luyện từng phần có ô viết
+chuyển hướng), địa chỉ cũ `models.inference.ai.azure.com` đã mất DNS. `2026-12-06.1` đề luyện từng phần có ô viết
 đặt tên theo phần ("WRITING TASK 1 – Introduction" / "– Overview") được nhận như dòng mốc; dòng "Write the X only" trong đề
 tự đặt bài luyện từng phần. · Tổng quan (`#/lop`) hiện cả bài tập hẹn giờ của web Writing (`admin.assignments.list`,
 thẻ "Web Writing" trong Sắp đến hạn / Vừa hết hạn, link `#/admin/assignments/:id`). · `2026-12-08.1` trang viết bài chỉ có tiêu đề "WRITING TASK n" lặp lại (không có
-"– Answer") được nhận làm dòng mốc nếu tiêu đề trước có đề bài ("You should spend…").
+"– Answer") được nhận làm dòng mốc nếu tiêu đề trước có đề bài ("You should spend…"). · `2026-12-09.1` (1) kết quả R/L: phần nào bài
+nộp không đổi (`rlFingerprint_`, lưu `rlCheck` trong Dữ liệu bài) thì không mở lại Form, xem lại sau `RL_RECHECK_MS` (6h);
+(2) web Writing: số "lỗi" AI chỉ tính bài còn chờ chấm (33 lỗi cũ đều là bài đã gửi điểm); (3) `withRetry_` thử lại lỗi tạm
+thời của Classroom trong `listAll_`; (7) thẻ Web Writing ở Tổng quan ghi tên lớp (`classes` trong `admin.assignments.list`);
+(8) Groq đọc ảnh bằng `qwen/qwen3.8-27b` (`visionModel` / `GROQ_VISION_MODEL_`, ≤3 ảnh, ≤4 MB), bài có ảnh thử AI đọc ảnh trước.
 
 ## Việc còn mở
 
 - Đồng hồ 60 phút chung cho bài full test (hiện mỗi task một đồng hồ).
 - Đề xuất 02/12, chờ thầy chọn: báo học sinh ngay khi bài thiếu phần (đã có sẵn nhắc khi file trống, cần mở rộng
-  cho trường hợp thiếu Task 2 hoặc làm Form mà chưa bấm Nộp); tóm tắt lỗi chung của lớp trước giờ học; giảm thời
-  gian chạy mỗi ngày; tự thử lại khi Google Classroom lỗi tạm thời.
+  cho trường hợp thiếu Task 2 hoặc làm Form mà chưa bấm Nộp); tóm tắt lỗi chung của lớp trước giờ học.

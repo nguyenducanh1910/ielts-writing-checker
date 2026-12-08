@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { runAiJobs } from '../../apps-script/src/aiScoring';
+import { backupAis, runAiJobs, scoreWithBackups } from '../../apps-script/src/aiScoring';
+import { createCtx } from '../../apps-script/src/context';
 import type { HttpRequest } from '../../apps-script/src/services';
 import {
   adjustmentText,
@@ -188,6 +189,54 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     );
   });
 
+  it("an essay with a chart image goes first to Groq's image model, which gets the picture", () => {
+    const { app, admin } = prepare();
+    app.call(
+      'admin.ai.saveSettings',
+      { key_groq: 'gsk_0123456789abcdefgh', key_cohere: 'cohere_key_0123456789ab' },
+      admin,
+    );
+    const bodies: any[] = [];
+    app.svc.http.handler = (r) => {
+      bodies.push({ host: new URL(r.url).host, body: JSON.parse(r.body) });
+      return {
+        status: 200,
+        text: JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify(result({ task: 6, coherence: 6, lexical: 6, grammar: 6 })),
+              },
+            },
+          ],
+        }),
+      };
+    };
+    const backups = backupAis(createCtx(app.svc));
+    const image = { mimeType: 'image/png', base64: 'AAAA' };
+    const res = scoreWithBackups(
+      app.svc,
+      backups,
+      'sys',
+      { role: 'user', text: 'Grade.', image },
+      [],
+    );
+    expect(res?.model).toBe('qwen/qwen3.8-27b');
+    expect(bodies[0].host).toBe('api.groq.com');
+    expect(bodies[0].body.messages[1].content[0].image_url.url).toBe('data:image/png;base64,AAAA');
+    // Without an image: Groq's usual model, text only
+    bodies.length = 0;
+    const plain = scoreWithBackups(
+      app.svc,
+      backups,
+      'sys',
+      { role: 'user', text: 'Grade.', image: null },
+      [],
+    );
+    expect(plain?.model).toBe('openai/gpt-oss-120b');
+    expect(typeof bodies[0].body.messages[1].content).toBe('string');
+  });
+
   it('explains a missing UrlFetch permission instead of a generic server error', () => {
     const { app, admin } = prepare();
     app.call('admin.ai.saveSettings', { geminiKey: KEY }, admin);
@@ -329,6 +378,18 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     expect(runAiJobs(app.svc)).toMatchObject({ done: 1, failed: 0, left: 0 });
     const item = app.call('admin.queue', {}, admin).items.find((i: any) => i.id === essayId);
     expect(item.ai.status).toBe('done');
+  });
+
+  it('counts a failed AI job only while its essay still waits for a score', () => {
+    const { app, admin, essayId } = prepare();
+    app.call('admin.ai.saveSettings', { geminiKey: KEY }, admin);
+    app.call('admin.ai.queue', { essayIds: [essayId] }, admin);
+    app.svc.http.handler = () => ({ status: 503, text: '{}' });
+    expect(runAiJobs(app.svc)).toMatchObject({ failed: 1 });
+    expect(app.call('admin.ai.settings', {}, admin).jobs.failed).toBe(1);
+    // The teacher scored and sent it by hand: no longer an AI error
+    createCtx(app.svc).db.update('Essays', (e) => e.id === essayId, { status: 'scored' });
+    expect(app.call('admin.ai.settings', {}, admin).jobs.failed).toBe(0);
   });
 
   it('scores the essay handed in first, and warns when Gemini jobs wait over 3 hours', () => {

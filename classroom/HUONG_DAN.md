@@ -342,3 +342,11 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 ## 21. Trang viết bài chỉ ghi "WRITING TASK 1" (2026-12-08.1)
 
 - File Writing có trang viết bài mở đầu bằng tiêu đề "WRITING TASK 1" / "WRITING TASK 2" (lặp lại sau trang đề, không có chữ "Answer") giờ giao được bình thường. Các cách ghi đều được nhận: "TASK 1 – Answer", "WRITING TASK 1 – Answer", "WRITING TASK 1 – Introduction / Overview", hoặc tiêu đề "WRITING TASK 1" lặp lại ở trang viết bài.
+
+## 22. Chạy nhanh hơn, ít lỗi hơn (2026-12-09.1)
+
+- Gửi kết quả Reading/Listening: phần nào không có bài nộp mới thì hệ thống không mở lại Google Form (trước mỗi lượt mất 150–220 giây); vẫn xem lại sau mỗi 6 giờ phòng khi học sinh sửa câu trả lời trên Form.
+- Google Classroom trục trặc tạm thời: hệ thống đợi vài giây rồi thử lại (tối đa 3 lần) thay vì bỏ lỡ cả lượt.
+- Trang Chấm tự động (web Writing): số bài AI lỗi chỉ tính bài còn chờ chấm; bài thầy đã gửi điểm không tính nữa.
+- Trang Tổng quan: thẻ bài tập của web Writing ghi tên lớp.
+- AI dự phòng đọc ảnh: khi Gemini lỗi, Groq dùng model đọc ảnh (qwen/qwen3.8-27b, dùng chung khoá Groq) cho bài viết tay và Task 1 có biểu đồ (tối đa 3 ảnh mỗi bài).

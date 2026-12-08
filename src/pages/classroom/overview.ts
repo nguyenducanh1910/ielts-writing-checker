@@ -17,6 +17,8 @@ export interface WebAssignment {
   closesAt: string;
   timeLimitMinutes: number | null;
   students: number;
+  /** Classes the assignment was given to (names), when known. */
+  classes?: string[];
   counts: Record<string, number>;
 }
 
@@ -61,7 +63,8 @@ export function webAssignmentCard(a: WebAssignment): HTMLElement {
         h(
           'p',
           { class: 'cl-muted' },
-          `Web Writing · ${task}${a.timeLimitMinutes ? ` · ${a.timeLimitMinutes} phút` : ''} · ` +
+          `${a.classes?.length ? `${a.classes.join(', ')} · ` : ''}Web Writing · ${task}` +
+            `${a.timeLimitMinutes ? ` · ${a.timeLimitMinutes} phút` : ''} · ` +
             (notOpen ? `mở ${viDateTime(a.opensAt)}` : `đóng ${viDateTime(a.closesAt)}`),
         ),
       ),
