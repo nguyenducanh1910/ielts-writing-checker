@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-06.1';
+const CLASSROOM_VERSION = '2026-12-08.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -4442,6 +4442,25 @@ function parseWriting_(paras) {
     acc.push(m[2]);
     return acc;
   }, []);
+  // Trang viết bài chỉ có tiêu đề "WRITING TASK n" (lặp lại sau trang đề, không có "– Answer"): khi chưa có
+  // dòng mốc của task đó, tiêu đề cuối cùng thành dòng mốc nếu một tiêu đề trước nó có đề bài ("You should spend…")
+  // mà phần dưới tiêu đề cuối thì không có.
+  ['1', '2'].forEach(n => {
+    if (paras.some(p => ANSWER_MARK_[n].test(p))) return;
+    const heads = paras.map((p, i) => (TASK_HEAD_(n).test(p) ? i : -1)).filter(i => i >= 0);
+    if (heads.length < 2) return;
+    const anyHead = TASK_HEAD_('[12]');
+    const section = i => {
+      const out = [];
+      for (let j = i + 1; j < paras.length && !anyHead.test(paras[j]); j++) out.push(paras[j]);
+      return out.join('\n');
+    };
+    const PROMPT = /You should spend|Write at least|Summari[sz]e the information/i;
+    const last = heads[heads.length - 1];
+    if (PROMPT.test(section(last))) return;
+    if (!heads.slice(0, -1).some(i => PROMPT.test(section(i)))) return;
+    paras[last] = 'TASK ' + n + ' – Answer';
+  });
   const idx = re => paras.findIndex(p => re.test(p));
   const t1 = idx(TASK_HEAD_(1)), t2 = idx(TASK_HEAD_(2));
   // Dòng mốc "TASK 2 – Answer"; HS hay sửa thành "TASK 2 Answer" / "Task 2: Answer" (lấy dòng mốc đầu tiên,

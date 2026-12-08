@@ -1826,6 +1826,57 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.writingPartId_(1, 'INTRODUCTION and the OVERVIEW')).toBe('intro_overview');
   });
 
+  it('reads an answer page headed only "WRITING TASK 1" (repeated after the task page)', () => {
+    const gs = load();
+    const file = [
+      'IELTS WRITING – PRACTICE TEST',
+      'WRITING TASK 1',
+      'TIME   20 MINUTES',
+      'Write at least 150 words.',
+      'WRITING TASK 1',
+      'You should spend about 20 minutes on this task.',
+      'The plans below show the ground floor of a job centre now, and how it will look after redevelopment.',
+      'Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      'Write at least 150 words.',
+      'WRITING TASK 1',
+      'Number of words:',
+    ];
+    const w = gs.parseWriting_(file);
+    expect(w.hasMarkers).toBe(true);
+    expect(w.has1).toBe(true);
+    expect(w.task1Prompt).toContain('job centre');
+    expect(w.task1Answer).toBe('');
+    const done = gs.parseWriting_(
+      file
+        .slice(0, 10)
+        .concat([
+          'The plans show a job centre.',
+          'Overall, it becomes larger.',
+          'Number of words: 9',
+        ]),
+    );
+    expect(done.task1Answer).toBe('The plans show a job centre.\nOverall, it becomes larger.');
+    // Full test: both answer pages headed "WRITING TASK 1" / "WRITING TASK 2"
+    const full = gs.parseWriting_([
+      'WRITING TASK 1',
+      'You should spend about 20 minutes on this task.',
+      'The chart shows sales.',
+      'WRITING TASK 2',
+      'You should spend about 40 minutes on this task.',
+      'Some people think cities are better.',
+      'WRITING TASK 1',
+      'Sales rose.',
+      'WRITING TASK 2',
+      'Cities are better.',
+    ]);
+    expect(full.task1Prompt).toContain('The chart shows sales.');
+    expect(full.task2Prompt).toContain('cities are better');
+    expect(full.task1Answer).toBe('Sales rose.');
+    expect(full.task2Answer).toBe('Cities are better.');
+    // A file with only the task page (no answer page) still asks for a marker
+    expect(gs.parseWriting_(file.slice(0, 9)).hasMarkers).toBe(false);
+  });
+
   it('offers mixed homework types (Listening + Writing, Reading + Speaking …)', () => {
     const gs = load();
     gs.pCourses_ = () => [];

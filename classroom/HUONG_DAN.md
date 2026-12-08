@@ -338,3 +338,7 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 
 - File Writing có ô viết tên "WRITING TASK 1 – Introduction", "WRITING TASK 1 – Overview" (thay cho "TASK 1 – Answer") giờ giao được bình thường.
 - Đề có dòng "Write the Introduction and the Overview only" được tự nhận là bài luyện từng phần (AI nhận xét theo tiêu chí của phần, không cho band), không cần điền cột "Phần Writing".
+
+## 21. Trang viết bài chỉ ghi "WRITING TASK 1" (2026-12-08.1)
+
+- File Writing có trang viết bài mở đầu bằng tiêu đề "WRITING TASK 1" / "WRITING TASK 2" (lặp lại sau trang đề, không có chữ "Answer") giờ giao được bình thường. Các cách ghi đều được nhận: "TASK 1 – Answer", "WRITING TASK 1 – Answer", "WRITING TASK 1 – Introduction / Overview", hoặc tiêu đề "WRITING TASK 1" lặp lại ở trang viết bài.
