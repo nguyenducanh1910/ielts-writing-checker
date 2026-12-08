@@ -105,7 +105,7 @@ chí thành phần (`SPEAKING_SUB_GUIDE_`, `SPK_SUBS_`), điểm tiêu chí = tr
 band + 4 tiêu chí + `script` chữa trực tiếp `[[sai=>đúng|G: …]]` (`parseMarkedScript_`); dữ liệu lưu file JSON (`saveSpeakingData_`,
 Script Property `SPKD_<submission>`); lúc gửi `speakingMail_` dựng phiếu PDF từ HTML (`speakingReportHtml_` → `getAs(PDF)`) + email
 `speakingEmailHtml_` theo band thầy duyệt; Google Doc là bản gọn để duyệt (`writeSpeakingReviewDoc_`). Kết quả AI dạng cũ → email/Doc cũ.
-`xemThuPhieuSpeaking()` dựng phiếu mẫu để xem bản PDF thật của Google.
+`xemThuPhieuSpeaking()` dựng phiếu mẫu để xem bản PDF thật của Google. `2026-12-09.4–.5`: bộ chuyển PDF của Google bỏ mọi màu nền (kể cả `bgcolor`) nhưng giữ viền, nên trong PDF (`SR_PDF_`, `srPdfFix_`) điểm là chữ màu, thanh điểm vẽ bằng viền, chữ trắng đổi màu đậm.
 
 ## Việc còn mở
 

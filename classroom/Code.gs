@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.4';
+const CLASSROOM_VERSION = '2026-12-09.5';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2221,7 +2221,14 @@ function srHeat_(v, overall) {
 /** Phiếu nhận xét Speaking (HTML để chuyển thành PDF). m = { student, cls, title, date, band } */
 function speakingReportHtml_(d, m) {
   SR_PDF_ = true;
-  try { return speakingReportHtmlInner_(d, m); } finally { SR_PDF_ = false; }
+  try { return srPdfFix_(speakingReportHtmlInner_(d, m)); } finally { SR_PDF_ = false; }
+}
+// Bộ chuyển PDF của Google bỏ mọi màu nền nhưng giữ viền: thanh điểm vẽ bằng viền trên, chữ trắng đổi sang màu đậm.
+function srPdfFix_(html) {
+  return html
+    .replace(/style="height:(\d+)px;background-color:(#[0-9a-fA-F]{6});/g, (_, h, c) => 'style="height:' + h + 'px;border-top:' + h + 'px solid ' + c + ';background-color:' + c + ';')
+    .replace(/background-color:(#[0-9a-fA-F]{6});color:#ffffff;border-radius:(\d+)px/g, (_, c, r) => 'background-color:' + c + ';border:2px solid ' + c + ';color:' + c + ';border-radius:' + r + 'px')
+    .replace(/color:#ffffff/g, 'color:' + SR_.pd);
 }
 function speakingReportHtmlInner_(d, m) {
   const ov = Number(m.band);
