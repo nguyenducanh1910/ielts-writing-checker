@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.3';
+const CLASSROOM_VERSION = '2026-12-09.4';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2096,20 +2096,23 @@ const SR_ = { p: '#0f766e', pd: '#0b4f4a', mint: '#e8f7f3', coral: '#f2674a', am
   g: '#e0533a', v: '#7c3aed', pr: '#d97706', font: 'Arial,Helvetica,sans-serif', serif: 'Georgia,\'Times New Roman\',serif' };
 function srTone_(v, ref) { return v < ref ? SR_.amb : v > ref ? SR_.ok : SR_.p; }
 function srBand_(v) { return isNaN(Number(v)) || v === '' ? '–' : Number(v).toFixed(1); }
+let SR_PDF_ = false; // bộ chuyển PDF của Google bỏ màu nền của <span>: trong phiếu PDF, điểm là chữ màu
 function srBadge_(v, ref, size) {
   const n = Number(v);
-  return '<span style="display:inline-block;min-width:30px;text-align:center;background:' + (isNaN(n) ? SR_.mut : srTone_(n, ref)) +
+  const c = isNaN(n) ? SR_.mut : srTone_(n, ref);
+  if (SR_PDF_) return '<b style="color:' + c + ';font-size:' + ((size || 12) + 2) + 'px">' + srBand_(v) + '</b>';
+  return '<span style="display:inline-block;min-width:30px;text-align:center;background-color:' + c + ';border:1px solid ' + c +
     ';color:#ffffff;font-weight:bold;font-size:' + (size || 12) + 'px;border-radius:20px;padding:2px 8px">' + srBand_(v) + '</span>';
 }
 function srBar_(v, ref, w) {
   const n = Number(v), pct = isNaN(n) ? 0 : Math.max(2, Math.min(100, Math.round((n - 4) / 5 * 100)));
   return '<table role="presentation" cellpadding="0" cellspacing="0" width="' + w + '" style="border-collapse:collapse"><tr>' +
-    '<td width="' + pct + '%" style="height:8px;background:' + srTone_(n, ref) + ';font-size:0;line-height:0">&nbsp;</td>' +
-    '<td style="height:8px;background:' + SR_.off + ';font-size:0;line-height:0">&nbsp;</td></tr></table>';
+    '<td width="' + pct + '%" bgcolor="' + srTone_(n, ref) + '" style="height:8px;background-color:' + srTone_(n, ref) + ';font-size:0;line-height:0">&nbsp;</td>' +
+    '<td bgcolor="' + SR_.off + '" style="height:8px;background-color:' + SR_.off + ';font-size:0;line-height:0">&nbsp;</td></tr></table>';
 }
 function srX_(s) { return '<span style="color:' + SR_.coral + ';text-decoration:line-through">' + esc_(s) + '</span>'; }
 function srY_(s) { return '<b style="color:' + SR_.ok + '">' + esc_(s) + '</b>'; }
-function srCount_(n) { return Number(n) > 1 ? ' <span style="background:' + SR_.coral + ';color:#ffffff;border-radius:20px;font-size:11px;padding:1px 7px">' + Number(n) + ' lần</span>' : ''; }
+function srCount_(n) { return Number(n) > 1 ? ' <span style="background-color:' + SR_.coral + ';color:#ffffff;border-radius:20px;font-size:11px;padding:1px 7px">' + Number(n) + ' lần</span>' : ''; }
 function srH2_(t, sub) {
   return '<div style="font-family:' + SR_.serif + ';font-size:20px;color:' + SR_.pd + ';margin:24px 0 4px">' + t + '</div>' +
     (sub ? '<div style="font-size:12.5px;color:' + SR_.mut + ';margin-bottom:6px">' + sub + '</div>' : '');
@@ -2118,18 +2121,18 @@ function srH2_(t, sub) {
 function srHero_(m, emoji) {
   const b = Number(m.band), next = isNaN(b) ? '' : Math.min(9, b + 0.5);
   const pos = isNaN(b) ? 0 : Math.round((b - 4) / 5 * 100), tpos = next ? Math.round((next - 4) / 5 * 100) : pos;
-  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' + SR_.pd + '"><tr><td style="padding:22px 24px 18px">' +
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="' + SR_.pd + '" style="background-color:' + SR_.pd + '"><tr><td bgcolor="' + SR_.pd + '" style="background-color:' + SR_.pd + ';padding:22px 24px 18px">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' +
-    '<td width="104" valign="middle"><div style="width:92px;height:92px;border-radius:46px;background:#ffffff;text-align:center;line-height:92px;font-family:' + SR_.serif +
+    '<td width="104" valign="middle"><div style="width:92px;height:92px;border-radius:46px;background-color:#ffffff;text-align:center;line-height:92px;font-family:' + SR_.serif +
     ';font-size:36px;font-weight:bold;color:' + SR_.pd + ';border:6px solid #2bb3a3">' + esc_(srBand_(m.band)) + '</div></td>' +
     '<td valign="middle" style="padding-left:12px;color:#ffffff;font-family:' + SR_.font + '"><div style="font-size:11px;letter-spacing:3px;color:#9ee6dc">KẾT QUẢ IELTS SPEAKING</div>' +
     '<div style="font-family:' + SR_.serif + ';font-size:24px;line-height:1.2;margin:2px 0;color:#ffffff">' + esc_(m.student) + '</div>' +
     '<div style="font-size:13px;color:#cdeee8">' + esc_(m.title + ' · ' + m.cls + (m.date ? ' · ' + m.date : '')) + '</div></td></tr></table>' +
     (next ? '<div style="margin-top:16px;font-size:12px;color:#cdeee8;font-family:' + SR_.font + '">Hành trình band của em</div>' +
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr>' +
-      '<td width="' + pos + '%" style="height:10px;background:#2bb3a3;font-size:0;line-height:0">&nbsp;</td>' +
-      '<td width="' + Math.max(1, tpos - pos) + '%" style="height:10px;background:' + SR_.amb + ';font-size:0;line-height:0">&nbsp;</td>' +
-      '<td style="height:10px;background:#1f6b64;font-size:0;line-height:0">&nbsp;</td></tr></table>' +
+      '<td width="' + pos + '%" bgcolor="#2bb3a3" style="height:10px;background-color:#2bb3a3;font-size:0;line-height:0">&nbsp;</td>' +
+      '<td width="' + Math.max(1, tpos - pos) + '%" bgcolor="' + SR_.amb + '" style="height:10px;background-color:' + SR_.amb + ';font-size:0;line-height:0">&nbsp;</td>' +
+      '<td bgcolor="#1f6b64" style="height:10px;background-color:#1f6b64;font-size:0;line-height:0">&nbsp;</td></tr></table>' +
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:11px;color:#9ee6dc;margin-top:4px;font-family:' + SR_.font + '"><tr><td>4.0</td>' +
       '<td align="center" style="color:#ffffff">● Hiện tại <b>' + srBand_(b) + '</b> &nbsp;&nbsp; ⚑ Mục tiêu <b style="color:' + SR_.amb + '">' + next.toFixed(1) + '</b></td><td align="right">9.0</td></tr></table>' : '') +
     '</td></tr></table>';
@@ -2143,7 +2146,7 @@ function srCritCards_(d, overall, emoji, barW) {
       return '<tr><td style="font-size:12px;color:' + SR_.mut + ';padding:3px 6px 3px 0">' + s[1] + '</td><td style="padding:3px 4px">' + srBar_(v, cb, barW) +
         '</td><td style="font-size:11.5px;font-weight:bold;color:' + srTone_(v, cb) + ';padding:3px 0" align="right">' + srBand_(v) + '</td></tr>';
     }).join('');
-    return '<td width="50%" valign="top" style="padding:6px"><div style="background:#ffffff;border:1px solid #dbe7e3;border-radius:14px;padding:12px 14px">' +
+    return '<td width="50%" valign="top" style="padding:6px"><div style="background-color:#ffffff;border:1px solid #dbe7e3;border-radius:14px;padding:12px 14px">' +
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' + (emoji ? '<td style="font-size:20px;width:30px">' + x[3] + '</td>' : '') +
       '<td><div style="font-size:13.5px;font-weight:bold;color:' + SR_.pd + ';line-height:1.25">' + x[0] + '</div><div style="font-size:10.5px;color:' + SR_.mut + '">' + x[1] + '</div></td>' +
       '<td align="right" valign="top">' + srBadge_(cb, overall, 14) + '</td></tr></table>' +
@@ -2166,23 +2169,23 @@ function srWeakest_(d) {
 function srFocus_(d) {
   const w = srWeakest_(d);
   if (!w.length) return '';
-  return '<div style="background:#fff4e0;border:1px dashed ' + SR_.amb + ';border-radius:14px;padding:12px 16px;font-size:14px;line-height:1.5">' +
+  return '<div style="background-color:#fff4e0;border:1px dashed ' + SR_.amb + ';border-radius:14px;padding:12px 16px;font-size:14px;line-height:1.5">' +
     '<b>Nên luyện trước:</b> ' + w.map(x => x.crit + ' — <b>' + x.name + ' (' + x.v.toFixed(1) + ')</b>').join(' và ') + '.</div>';
 }
 function srQuests_(d) {
   return (d.priorities || []).slice(0, 3).map((p, k) =>
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0"><tr>' +
-    '<td width="40" valign="top"><div style="width:32px;height:32px;border-radius:16px;background:' + SR_.p + ';color:#ffffff;text-align:center;line-height:32px;font-weight:bold;font-size:15px">' + (k + 1) + '</div></td>' +
-    '<td style="background:' + SR_.mint + ';border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.55"><b style="color:' + SR_.pd + '">' + esc_(p.title) + '</b>' + srCount_(p.count) +
+    '<td width="40" valign="top"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="32" height="32" align="center" bgcolor="' + SR_.p + '" style="width:32px;height:32px;border-radius:16px;background-color:' + SR_.p + ';color:#ffffff;font-weight:bold;font-size:15px">' + (k + 1) + '</td></tr></table></td>' +
+    '<td bgcolor="' + SR_.mint + '" style="background-color:' + SR_.mint + ';border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.55"><b style="color:' + SR_.pd + '">' + esc_(p.title) + '</b>' + srCount_(p.count) +
     (p.sub ? '<div style="font-size:11px;color:' + SR_.mut + '">' + esc_(p.sub) + '</div>' : '') +
     (p.wrong ? '<div style="margin-top:4px">' + srX_(p.wrong) + ' → ' + srY_(p.right) + '</div>' : '') +
     (p.detail ? '<div style="margin-top:3px;font-size:13px">' + esc_(p.detail) + '</div>' : '') + '</td></tr></table>').join('');
 }
 function srChat_(a, overall) {
   return '<div style="font-size:12px;color:' + SR_.mut + ';margin:12px 0 6px">' + esc_(a.part || '') + (a.band !== undefined ? ' · ' + srBadge_(a.band, overall, 11) : '') + ' · <i>' + esc_(a.question || '') + '</i></div>' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="12%"></td><td style="background:#f1f3f2;border-radius:16px 16px 16px 4px;padding:10px 14px;font-size:13.5px;line-height:1.55">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="12%"></td><td bgcolor="#f1f3f2" style="background-color:#f1f3f2;border-radius:16px 16px 16px 4px;padding:10px 14px;font-size:13.5px;line-height:1.55">' +
     '<div style="font-size:11px;color:' + SR_.mut + ';margin-bottom:2px">Em đã nói</div>"' + esc_(a.said || '') + '"</td></tr></table>' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr><td style="background:' + SR_.p + ';color:#ffffff;border-radius:16px 16px 4px 16px;padding:10px 14px;font-size:13.5px;line-height:1.55">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr><td bgcolor="' + SR_.p + '" style="background-color:' + SR_.p + ';color:#ffffff;border-radius:16px 16px 4px 16px;padding:10px 14px;font-size:13.5px;line-height:1.55">' +
     '<div style="font-size:11px;color:#9ee6dc;margin-bottom:2px">Nói thế này hay hơn</div>"' + esc_(a.upgraded || '') + '"</td><td width="12%"></td></tr></table>';
 }
 const SR_TYPES_ = { G: ['Ngữ pháp', SR_.g], V: ['Từ vựng', SR_.v], P: ['Phát âm', SR_.pr] };
@@ -2190,32 +2193,37 @@ function srScriptCard_(a, overall) {
   const notes = [];
   const body = parseMarkedScript_(a.script).map(p => {
     if (p.text !== undefined) return esc_(p.text);
-    if (p.type === 'F') return '<span style="color:#9aa3a5;text-decoration:line-through;background:#f1f3f3">' + esc_(p.wrong) + '</span>';
+    if (p.type === 'F') return '<span style="color:#9aa3a5;text-decoration:line-through;background-color:#f1f3f3">' + esc_(p.wrong) + '</span>';
     const t = SR_TYPES_[p.type] || SR_TYPES_.G;
     notes.push([t, p]);
     return '<span style="color:' + t[1] + ';text-decoration:line-through">' + esc_(p.wrong) + '</span> ' +
-      (p.right ? '<span style="background:#e3f6ea;color:#11663a;font-weight:bold">' + esc_(p.right) + '</span>' : '') +
+      (p.right ? '<span style="background-color:#e3f6ea;color:#11663a;font-weight:bold">' + esc_(p.right) + '</span>' : '') +
       '<sup style="color:' + t[1] + ';font-weight:bold;font-size:9px">' + notes.length + '</sup>';
   }).join('');
   const nl = notes.map((x, i) => '<tr><td style="width:18px;vertical-align:top;color:' + x[0][1] + ';font-weight:bold;font-size:10.5px">' + (i + 1) + '</td>' +
     '<td style="font-size:11px;padding-bottom:2px"><span style="color:' + x[0][1] + ';font-weight:bold">' + x[0][0] + '</span> · <span style="text-decoration:line-through;color:#9aa3a5">' + esc_(x[1].wrong) +
     '</span> → <b style="color:#11663a">' + esc_(x[1].right) + '</b>' + (x[1].note ? ' — <span style="color:' + SR_.mut + '">' + esc_(x[1].note) + '</span>' : '') + '</td></tr>').join('');
   const crit = ['fc', 'lr', 'gra', 'p'].map((k, i) => ['Trôi chảy', 'Từ vựng', 'Ngữ pháp', 'Phát âm'][i] + ' ' + srBand_(a[k])).join(' · ');
-  return '<div style="background:#ffffff;border:1px solid #dbe7e3;border-radius:14px;padding:12px 14px;margin:10px 0;page-break-inside:avoid">' +
+  return '<div style="background-color:#ffffff;border:1px solid #dbe7e3;border-radius:14px;padding:12px 14px;margin:10px 0;page-break-inside:avoid">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td><span style="font-size:10.5px;font-weight:bold;color:' + SR_.mut + ';letter-spacing:1px">' + esc_(String(a.part || '').toUpperCase()) + '</span>' +
     '<div style="font-size:13px;font-weight:bold;color:' + SR_.pd + '">' + esc_(a.question || '') + '</div><div style="font-size:10.5px;color:' + SR_.mut + '">' + crit + '</div></td>' +
     '<td align="right" valign="top">' + srBadge_(a.band, overall, 12) + '</td></tr></table>' +
-    '<div style="font-size:12.5px;line-height:1.9;margin:8px 0 6px;padding:8px 10px;background:#fafcfb;border-left:3px solid #cfe3dd">' + body + '</div>' +
+    '<div style="font-size:12.5px;line-height:1.9;margin:8px 0 6px;padding:8px 10px;background-color:#fafcfb;border-left:3px solid #cfe3dd">' + body + '</div>' +
     (nl ? '<table role="presentation" cellpadding="0" cellspacing="0" width="100%">' + nl + '</table>' : '') + '</div>';
 }
 function srHeat_(v, overall) {
   const n = Number(v), low = n < overall, high = n > overall;
-  return '<td style="text-align:center;background:' + (isNaN(n) ? '#f1f3f3' : low ? '#fde7c3' : high ? '#c9f0d8' : '#cdeee8') + ';color:' + (low ? '#8a5a00' : high ? '#11663a' : SR_.pd) +
+  const bg = isNaN(n) ? '#f1f3f3' : low ? '#fde7c3' : high ? '#c9f0d8' : '#cdeee8';
+  return '<td bgcolor="' + bg + '" style="text-align:center;background-color:' + bg + ';color:' + (low ? '#8a5a00' : high ? '#11663a' : SR_.pd) +
     ';font-weight:bold;border:2px solid #ffffff;padding:6px 0;font-size:12px">' + srBand_(v) + '</td>';
 }
 
 /** Phiếu nhận xét Speaking (HTML để chuyển thành PDF). m = { student, cls, title, date, band } */
 function speakingReportHtml_(d, m) {
+  SR_PDF_ = true;
+  try { return speakingReportHtmlInner_(d, m); } finally { SR_PDF_ = false; }
+}
+function speakingReportHtmlInner_(d, m) {
   const ov = Number(m.band);
   const cell = 'padding:7px 8px;border-bottom:1px solid #edf2f0;font-size:12px';
   const subs = Object.keys(SPK_SUBS_).map(c => {
@@ -2231,27 +2239,27 @@ function speakingReportHtml_(d, m) {
       }).join('') + '</table>';
   }).join('');
   const ans = d.answers || [];
-  const heat = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff"><tr style="font-size:10.5px;color:' + SR_.mut + '"><td style="padding:6px 8px">Câu hỏi</td>' +
+  const heat = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff"><tr style="font-size:10.5px;color:' + SR_.mut + '"><td style="padding:6px 8px">Câu hỏi</td>' +
     ['Band', 'Trôi chảy', 'Từ vựng', 'Ngữ pháp', 'Phát âm'].map(h => '<td align="center" style="width:58px">' + h + '</td>').join('') + '</tr>' +
     ans.map(a => '<tr><td style="padding:6px 8px;font-size:11.5px;border-bottom:1px solid #edf2f0"><span style="color:' + SR_.mut + ';font-weight:bold">' + esc_(String(a.part || '').replace(/Part\s*/i, 'P')) + '</span> &nbsp;' + esc_(a.question || '') + '</td>' +
       srHeat_(a.band, ov) + srHeat_(a.fc, ov) + srHeat_(a.lr, ov) + srHeat_(a.gra, ov) + srHeat_(a.p, ov) + '</tr>').join('') + '</table>';
   const legend = '<div style="font-size:11.5px;color:' + SR_.mut + ';margin-bottom:4px"><span style="color:' + SR_.g + ';text-decoration:line-through">gạch đỏ</span> lỗi ngữ pháp · ' +
     '<span style="color:' + SR_.v + ';text-decoration:line-through">gạch tím</span> lỗi từ vựng · <span style="color:' + SR_.pr + ';text-decoration:line-through">gạch cam</span> phát âm · ' +
-    '<span style="background:#e3f6ea;color:#11663a;font-weight:bold">nền xanh</span> cách sửa · <span style="color:#9aa3a5;text-decoration:line-through;background:#f1f3f3">gạch xám</span> lặp từ / ngập ngừng nên bỏ</div>';
+    '<span style="background-color:#e3f6ea;color:#11663a;font-weight:bold">nền xanh</span> cách sửa · <span style="color:#9aa3a5;text-decoration:line-through;background-color:#f1f3f3">gạch xám</span> lặp từ / ngập ngừng nên bỏ</div>';
   const errs = (d.errors || []).slice(0, 8);
-  const grp = t => '<tr><td colspan="3" style="padding:6px 8px;background:' + SR_.mint + ';font-size:11px;letter-spacing:1px;color:' + SR_.pd + ';font-weight:bold">' + t + '</td></tr>';
+  const grp = t => '<tr><td colspan="3" bgcolor="' + SR_.mint + '" style="padding:6px 8px;background-color:' + SR_.mint + ';font-size:11px;letter-spacing:1px;color:' + SR_.pd + ';font-weight:bold">' + t + '</td></tr>';
   const erow = e => '<tr><td style="' + cell + '">' + srX_(e.original) + srCount_(e.count) + '</td><td style="' + cell + '">' + srY_(e.correction) + '</td><td style="' + cell + ';color:' + SR_.mut + '">' + esc_(e.rule || e.explanation || '') + '</td></tr>';
   const isV = e => /vocab|từ vựng/i.test(String(e.type || ''));
-  const errTable = errs.length ? srH2_('Lỗi lặp lại nhiều lần') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff">' +
+  const errTable = errs.length ? srH2_('Lỗi lặp lại nhiều lần') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff">' +
     '<tr style="font-size:10.5px;color:' + SR_.mut + '"><td style="padding:6px 8px;width:32%">Em nói</td><td style="padding:6px 8px;width:30%">Nên nói</td><td style="padding:6px 8px">Quy tắc</td></tr>' +
     (errs.some(e => !isV(e)) ? grp('NGỮ PHÁP') + errs.filter(e => !isV(e)).map(erow).join('') : '') +
     (errs.some(isV) ? grp('TỪ VỰNG') + errs.filter(isV).map(erow).join('') : '') + '</table>' : '';
   const voc = (d.vocabulary || []).slice(0, 5);
-  const vocTable = voc.length ? srH2_('Từ vựng lên level') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff">' + voc.map(v =>
+  const vocTable = voc.length ? srH2_('Từ vựng lên level') + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff">' + voc.map(v =>
     '<tr><td style="' + cell + ';width:30%">' + esc_(v.used) + srCount_(v.count) + '</td><td style="' + cell + ';width:30%">→ ' + srY_(v.better) + '</td><td style="' + cell + ';color:' + SR_.mut + '"><i>' + esc_(v.example || '') + '</i></td></tr>').join('') + '</table>' : '';
   const pron = (d.pronunciation || []).slice(0, 5);
   const pronBlock = pron.length || d.intonation_tip ? srH2_('Luyện phát âm', 'Đọc to từng từ, chú ý phần được nhắc.') +
-    pron.map(p => '<span style="display:inline-block;background:#ffffff;border:1px solid #cfe3dd;border-radius:20px;padding:4px 10px;margin:3px 4px 3px 0;font-size:12.5px"><b>' + esc_(p.word) + '</b> ' + esc_(p.ipa || '') +
+    pron.map(p => '<span style="display:inline-block;background-color:#ffffff;border:1px solid #cfe3dd;border-radius:20px;padding:4px 10px;margin:3px 4px 3px 0;font-size:12.5px"><b>' + esc_(p.word) + '</b> ' + esc_(p.ipa || '') +
       (p.note ? ' <span style="color:' + SR_.mut + '">— ' + esc_(p.note) + '</span>' : '') + '</span>').join('') +
     (d.intonation_tip ? '<div style="font-size:12.5px;margin-top:6px"><b>Ngữ điệu:</b> ' + esc_(d.intonation_tip) + '</div>' : '') : '';
   const prac = (d.practice || []).slice(0, 4);
@@ -2278,8 +2286,8 @@ function speakingEmailHtml_(d, m, teacher, hasPdf) {
   const first = String(m.student).trim().split(/\s+/).pop();
   const worst = (d.improve || [])[0];
   return '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
-    '<body style="margin:0;background:#eef4f2;font-family:' + SR_.font + ';color:' + SR_.ink + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 10px">' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;background:#f7fbfa;border-radius:16px;border:1px solid #d6e6e1;overflow:hidden">' +
+    '<body style="margin:0;background-color:#eef4f2;font-family:' + SR_.font + ';color:' + SR_.ink + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 10px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;background-color:#f7fbfa;border-radius:16px;border:1px solid #d6e6e1;overflow:hidden">' +
     '<tr><td>' + srHero_(m, true) + '</td></tr>' +
     '<tr><td style="padding:18px 24px 4px;font-size:15px;line-height:1.6">Chào <b>' + esc_(first) + '</b> 👋<br>' + esc_(teacher) + ' đã nghe hết bài nói của em. Đây là kết quả' +
     ((d.priorities || []).length ? ' và <b>' + Math.min(3, d.priorities.length) + ' việc</b> giúp em lên band <b>' + next + '</b> nhanh nhất' : '') + '.</td></tr>' +
@@ -2287,7 +2295,7 @@ function speakingEmailHtml_(d, m, teacher, hasPdf) {
     '<tr><td style="padding:10px 24px 0">' + srFocus_(d).replace('<b>Nên luyện trước:</b>', '🎯 <b>Nên luyện trước:</b>') + '</td></tr>' +
     ((d.priorities || []).length ? '<tr><td style="padding:0 24px">' + srH2_('🚀 ' + Math.min(3, d.priorities.length) + ' việc ưu tiên') + srQuests_(d) + '</td></tr>' : '') +
     (worst ? '<tr><td style="padding:0 24px">' + srH2_('🔁 Cải thiện câu này', 'Câu điểm thấp nhất của em, nói lại cho hay hơn mà vẫn giữ ý.') + srChat_(worst, ov) + '</td></tr>' : '') +
-    (hasPdf ? '<tr><td style="padding:22px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #d6e6e1;border-radius:14px"><tr>' +
+    (hasPdf ? '<tr><td style="padding:22px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border:1px solid #d6e6e1;border-radius:14px"><tr>' +
       '<td style="font-size:26px;width:44px;padding:12px 0 12px 14px">📎</td><td style="padding:12px 14px 12px 6px;font-size:13.5px;line-height:1.55"><b>Phiếu nhận xét đầy đủ (PDF đính kèm)</b><br>' +
       '<span style="color:' + SR_.mut + '">Bài nói của em được chữa trực tiếp · điểm từng câu · 10 tiêu chí thành phần · từ vựng · phát âm · bài luyện 15 phút</span></td></tr></table></td></tr>' : '') +
     '<tr><td style="padding:22px 24px 26px;font-size:15px;line-height:1.6">Em đang đi đúng hướng rồi — tập trung vào các việc trên' + (next ? ', buổi sau thầy chờ con số ' + next + ' nhé!' : ' nhé!') + ' 💪<br>' +
