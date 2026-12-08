@@ -99,7 +99,8 @@ thẻ "Web Writing" trong Sắp đến hạn / Vừa hết hạn, link `#/admin/
 nộp không đổi (`rlFingerprint_`, lưu `rlCheck` trong Dữ liệu bài) thì không mở lại Form, xem lại sau `RL_RECHECK_MS` (6h);
 (2) web Writing: số "lỗi" AI chỉ tính bài còn chờ chấm (33 lỗi cũ đều là bài đã gửi điểm); (3) `withRetry_` thử lại lỗi tạm
 thời của Classroom trong `listAll_`; (7) thẻ Web Writing ở Tổng quan ghi tên lớp (`classes` trong `admin.assignments.list`);
-(8) Groq đọc ảnh bằng `qwen/qwen3.8-27b` (`visionModel` / `GROQ_VISION_MODEL_`, ≤3 ảnh, ≤4 MB), bài có ảnh thử AI đọc ảnh trước.
+(8) Groq đọc ảnh bằng `qwen/qwen3.8-27b` (`visionModel` / `GROQ_VISION_MODEL_`, ≤3 ảnh, ≤4 MB), bài có ảnh thử AI đọc ảnh trước. · `2026-12-09.2` file nhận xét Speaking: bỏ "Số từ", cột lỗi "Câu nói", mục "Bài nói (bản chép lời)";
+prompt dặn AI chỉ trích câu thật sự có lỗi làm ví dụ.
 
 ## Việc còn mở
 

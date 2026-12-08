@@ -1043,6 +1043,69 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(waits).toEqual([2000, 2000, 6000]);
   });
 
+  it('a Speaking feedback file has no word count and calls the error column "Câu nói"', () => {
+    const paras: string[] = [];
+    const tables: string[][][] = [];
+    const el = () => ({ setHeading: () => el(), setItalic: () => el(), setFontSize: () => el() });
+    const cell = {
+      setBackgroundColor: () => cell,
+      editAsText: () => ({ setBold: () => undefined }),
+    };
+    const body = {
+      appendParagraph: (t: string) => {
+        paras.push(t);
+        return el();
+      },
+      appendListItem: () => el(),
+      appendTable: (rows: string[][]) => {
+        tables.push(rows);
+        return { getRow: () => ({ getNumCells: () => rows[0]!.length, getCell: () => cell }) };
+      },
+    };
+    const gs = load({
+      DocumentApp: {
+        ParagraphHeading: { TITLE: 'T', HEADING2: 'H2' },
+        create: () => ({
+          getId: () => 'd1',
+          getBody: () => body,
+          saveAndClose: () => undefined,
+          getUrl: () => 'u',
+        }),
+      },
+      DriveApp: {
+        getFolderById: () => ({}),
+        getFileById: () => ({ moveTo: () => undefined }),
+      },
+    });
+    const { S } = gs.__;
+    const r: unknown[] = new Array(25).fill('');
+    r[S['Lớp']] = 'IELTS 9';
+    r[S['Bài tập']] = 'L29 LS';
+    r[S['Học sinh']] = 'Hương';
+    const res = {
+      word_count: 2185,
+      summary: 'Good.',
+      criteria: { FC: { band: 5.5, comment: 'ok' } },
+      errors: [
+        { original: 'I not have', correction: "I haven't", type: 'Grammar', explanation: 'x' },
+      ],
+      transcript: 'I not have…',
+    };
+    gs.writeFeedbackDoc_(r, 'Speaking', ['FC'], res, 5.5, { lang: 'Tiếng Việt', folderId: 'f' });
+    expect(paras[1]).toBe('Speaking — Band tổng: 5.5');
+    expect(tables[1]![0]).toEqual(['Câu nói', 'Sửa thành', 'Giải thích']);
+    expect(paras).toContain('Bài nói (bản chép lời)');
+    // Writing keeps the word count and "Bài viết"
+    paras.length = 0;
+    tables.length = 0;
+    gs.writeFeedbackDoc_(r, 'Writing Task 2', ['TR'], { ...res, word_count: 260 }, 6, {
+      lang: 'Tiếng Việt',
+      folderId: 'f',
+    });
+    expect(paras[1]).toContain('Số từ: 260');
+    expect(tables[1]![0]![0]).toBe('Bài viết');
+  });
+
   it('reads Google Form answers once, then only the new responses', () => {
     const store: Record<string, string> = {};
     const item = (id: number, title: string) => ({

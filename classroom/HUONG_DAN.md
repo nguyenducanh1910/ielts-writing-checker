@@ -350,3 +350,8 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 - Trang Chấm tự động (web Writing): số bài AI lỗi chỉ tính bài còn chờ chấm; bài thầy đã gửi điểm không tính nữa.
 - Trang Tổng quan: thẻ bài tập của web Writing ghi tên lớp.
 - AI dự phòng đọc ảnh: khi Gemini lỗi, Groq dùng model đọc ảnh (qwen/qwen3.8-27b, dùng chung khoá Groq) cho bài viết tay và Task 1 có biểu đồ (tối đa 3 ảnh mỗi bài).
+
+## 23. File nhận xét Speaking gọn hơn (2026-12-09.2)
+
+- Không ghi "Số từ" cho bài Speaking; bảng lỗi ghi cột "Câu nói" (thay "Bài viết"); mục cuối là "Bài nói (bản chép lời)".
+- AI được dặn chỉ trích những câu thật sự có lỗi khi nêu ví dụ trong nhận xét từng tiêu chí.

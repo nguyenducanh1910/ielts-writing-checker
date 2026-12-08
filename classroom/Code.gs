@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.1';
+const CLASSROOM_VERSION = '2026-12-09.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -1903,6 +1903,8 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
       summary: '2-3 sentences overall feedback',
     }),
     'List at most 15 of the most important errors.',
+    'When a criterion comment quotes the student as an example of a problem, quote only words that really contain that problem (never a correct sentence), and say what is wrong in it.' +
+      (isSpeaking ? ' Quote what the student said, not written text.' : ''),
     '--- TASK / QUESTION ---',
   ].join('\n');
 
@@ -2716,11 +2718,15 @@ function writeFeedbackDoc_(r, skill, crit, res, overall, cfg) {
   const L = vi
     ? { overall: 'Band tổng', crit: 'Tiêu chí', cmt: 'Nhận xét', str: 'Điểm mạnh', err: 'Lỗi cần sửa', orig: 'Bài viết', fix: 'Sửa thành', why: 'Giải thích', imp: 'Cách cải thiện', model: 'Đoạn mẫu tham khảo', tr: 'Bài làm (bản chép lại)', wc: 'Số từ', note: 'Nhận xét được hỗ trợ bởi AI và đã được giáo viên xem lại.' }
     : { overall: 'Overall band', crit: 'Criterion', cmt: 'Comment', str: 'Strengths', err: 'Errors to fix', orig: 'Original', fix: 'Correction', why: 'Explanation', imp: 'How to improve', model: 'Model paragraph', tr: 'Your response (transcript)', wc: 'Word count', note: 'AI-assisted feedback, reviewed by your teacher.' };
+  // Speaking: không có số từ; bảng lỗi ghi "Câu nói" thay cho "Bài viết" (09/12)
+  if (/^Speaking/.test(skill)) {
+    if (vi) { L.orig = 'Câu nói'; L.tr = 'Bài nói (bản chép lời)'; } else { L.orig = 'What you said'; L.tr = 'Your answer (transcript)'; }
+  }
   const NAMES = { TR: 'Task Response', TA: 'Task Achievement', CC: 'Coherence & Cohesion', LR: 'Lexical Resource', GRA: 'Grammatical Range & Accuracy', FC: 'Fluency & Coherence', P: 'Pronunciation' };
 
   const body = doc.getBody();
   body.appendParagraph(title).setHeading(DocumentApp.ParagraphHeading.TITLE);
-  body.appendParagraph(skill + ' — ' + L.overall + ': ' + overall + (res.word_count ? '   |   ' + L.wc + ': ' + res.word_count : ''))
+  body.appendParagraph(skill + ' — ' + L.overall + ': ' + overall + (res.word_count && !/^Speaking/.test(skill) ? '   |   ' + L.wc + ': ' + res.word_count : ''))
     .setHeading(DocumentApp.ParagraphHeading.HEADING2);
   if (res.summary) body.appendParagraph(res.summary);
 
