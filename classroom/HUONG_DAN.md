@@ -386,3 +386,7 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 - đã làm Form nhưng chưa bấm Nộp trên Classroom (phát hiện ở lượt chạy mỗi giờ).
 
 Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email hôm nay còn dưới 30 (để dành cho email kết quả và nhắc nhở). Nhật ký ghi "báo N HS bài thiếu phần".
+
+## 27. Tránh lượt chấm bị Google dừng (2026-12-09.9)
+
+- Bài Speaking chấm theo phiếu chi tiết mất lâu hơn. Hệ thống chỉ bắt đầu chấm một bài bằng AI khi lượt chạy còn ít nhất 2,5 phút; không đủ thì để bài đó sang lượt sau (Nhật ký ghi "để N bài AI sang lượt sau"). Reading/Listening và việc chuyển Writing lên web không đổi.

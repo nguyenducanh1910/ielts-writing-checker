@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.8';
+const CLASSROOM_VERSION = '2026-12-09.9';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -159,6 +159,9 @@ const CONFIG_DEFAULTS = [
 const MAX_RUN_MS = 5 * 60 * 1000; // Apps Script giới hạn 6 phút / lần chạy
 const RUN_START = Date.now();
 function timeUp_() { return Date.now() - RUN_START > MAX_RUN_MS; }
+// Một bài AI (nhất là Speaking chấm phiếu chi tiết) có thể mất 2–3 phút: chỉ bắt đầu khi lượt chạy còn ≥ 2,5 phút
+const AI_START_LIMIT_MS = 3.5 * 60 * 1000;
+function noTimeForAi_() { return Date.now() - RUN_START > AI_START_LIMIT_MS; }
 
 class PermanentError extends Error {}
 class QuotaError extends Error {}
@@ -1450,7 +1453,7 @@ function gradeAll_(opts) {
   const keys = loadAnswerKeys_();
   const bands = loadBands_();
   const formCache = opts.formCache || {}, taskCache = {}, webCtx = {};
-  let nRL = 0, nAI = 0, nWeb = 0, nErr = 0, stoppedByQuota = false, aiDown = false, nWait = 0;
+  let nRL = 0, nAI = 0, nWeb = 0, nErr = 0, stoppedByQuota = false, aiDown = false, nWait = 0, nLater = 0;
   const notices = {}; // báo HS bài thiếu phần: gom theo bài nộp, gửi 1 email sau khi chấm xong
   subT.gradeBuf = {};
   try {
@@ -1486,6 +1489,7 @@ function gradeAll_(opts) {
     if (!needsGrading_(r) && !pollForm) continue;
     if (narrow && rlForm && !rlQuick && /^Chờ:/.test(gs)) continue;
     if ((isAI || isWeb) && nAI >= cfg.maxAi) continue;
+    if (isAI && noTimeForAi_()) { nLater++; continue; } // để lượt sau, tránh bị Google dừng ở 6 phút
     if (opts.quick && (isAI || isWeb) && /^Chờ:/.test(gs)) continue;
     if ((stoppedByQuota || aiDown) && (isAI || (isRL && !rlForm))) { if (aiDown && isAI) nWait++; continue; } // phần cần AI để lần sau, phần khác chấm tiếp
 
@@ -1537,6 +1541,7 @@ function gradeAll_(opts) {
   const retryAt = aiDown ? scheduleAiRetry_() : '';
   return 'Chấm: ' + nRL + ' bài R/L, ' + nAI + ' lượt AI' + (nWeb ? ', ' + nWeb + ' bài Writing gửi lên web' : '') + (nErr ? ', ' + nErr + ' lỗi (xem cột Trạng thái chấm)' : '') +
     (nNotice ? ', báo ' + nNotice + ' HS bài thiếu phần' : '') +
+    (nLater ? ', để ' + nLater + ' bài AI sang lượt sau (không đủ thời gian chạy)' : '') +
     (stoppedByQuota ? ' — phần cần AI tạm dừng vì hết hạn mức Gemini, sẽ tiếp tục lần sau' : '') +
     (aiDown ? ' — Gemini quá tải: ' + nWait + ' bài chờ, ' + (retryAt ? 'thử lại lúc ' + retryAt : 'thử lại lần sau') + ', các bài khác vẫn chấm' : '');
 }

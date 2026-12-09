@@ -1299,6 +1299,14 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(mails[3].htmlBody).toContain('chưa có file ghi âm');
   });
 
+  it('starts an AI grading only while at least 2.5 minutes of the run remain', () => {
+    const gs = load();
+    expect(gs.noTimeForAi_()).toBe(false);
+    vm.runInContext('Date.now = () => RUN_START + 3.6 * 60 * 1000;', gs);
+    expect(gs.noTimeForAi_()).toBe(true);
+    expect(gs.timeUp_()).toBe(false);
+  });
+
   it('measures how far the AI Speaking band is from the band the teacher confirmed', () => {
     const gs = load({ Utilities: { formatDate: () => '05/12' } });
     const at = vm.runInContext('new Date(Date.now() - 5 * 86400e3)', gs);
