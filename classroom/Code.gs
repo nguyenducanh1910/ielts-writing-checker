@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.6';
+const CLASSROOM_VERSION = '2026-12-09.7';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -7451,8 +7451,7 @@ function portalFiles_(p) {
 /** Nội dung file nhận xét AI (Google Docs) để giáo viên đọc ngay trên trang Bài nộp. */
 function portalFeedbackText_(p) {
   const { r } = pFindSub_(p.id);
-  const url = pStr_(r[S['File nhận xét']]);
-  const id = (url.match(/\/d\/([\w-]{10,})/) || [])[1];
+  const id = feedbackDocId_(r);
   if (!id) throw new PortalError('not_found', 'Bài này chưa có file nhận xét.');
   let text;
   try { text = DocumentApp.openById(id).getBody().getText(); } catch (e) { throw new PortalError('bad_request', 'Không mở được file nhận xét (có thể đã bị xoá).'); }
@@ -7471,7 +7470,7 @@ function portalFeedbackDownload_(p) {
     if (mail && mail.pdf) blob = mail.pdf;
   }
   if (!blob) {
-    const id = (pStr_(r[S['File nhận xét']]).match(/\/d\/([\w-]{10,})/) || [])[1];
+    const id = feedbackDocId_(r);
     if (!id) throw new PortalError('not_found', 'Bài này chưa có file nhận xét.');
     if (fmt === 'pdf') {
       try { blob = DriveApp.getFileById(id).getAs(MimeType.PDF); } catch (e) { throw new PortalError('bad_request', 'Không mở được file nhận xét (có thể đã bị xoá).'); }
@@ -7486,6 +7485,11 @@ function portalFeedbackDownload_(p) {
   return { name: base + '.' + fmt, mime: fmt === 'pdf' ? MimeType.PDF : DOCX_MIME, data: Utilities.base64Encode(blob.getBytes()) };
 }
 // Tên file không dấu: một số trình duyệt bỏ tên có dấu khi tải và đặt thành "download".
+/** Mã file Google Doc nhận xét: link dạng /d/<id>/… hoặc open?id=<id>. */
+function feedbackDocId_(r) {
+  const url = pStr_(r[S['File nhận xét']]);
+  return (url.match(/\/d\/([\w-]{10,})/) || url.match(/[?&]id=([\w-]{10,})/) || [])[1] || '';
+}
 function safeFileName_(s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); }
 
 /** Duyệt nhiều bài "chờ duyệt" một lần; sendNow: gửi email ngay. */

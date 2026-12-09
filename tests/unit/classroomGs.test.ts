@@ -1201,6 +1201,11 @@ describe('class system code (classroom/Code.gs)', () => {
       data: 'B64:3',
     });
     gs.speakingMail_ = realMail;
+    // Feedback links come as /d/<id>/edit or open?id=<id>
+    r[S['File nhận xét']] = 'https://docs.google.com/open?id=1vZy8LGJQd7k1lTxowf9sf7KNIHZfKzVPQ';
+    expect(gs.feedbackDocId_(r)).toBe('1vZy8LGJQd7k1lTxowf9sf7KNIHZfKzVPQ');
+    r[S['File nhận xét']] = 'https://docs.google.com/document/d/1abcDEF_ghij-klm/edit';
+    expect(gs.feedbackDocId_(r)).toBe('1abcDEF_ghij-klm');
     // No saved data (old-style result): the old email is used
     r[S['Submission ID']] = 'other';
     expect(gs.speakingMail_(r, { teacherName: 'T' })).toBeNull();
