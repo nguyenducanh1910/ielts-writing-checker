@@ -1307,6 +1307,31 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.timeUp_()).toBe(false);
   });
 
+  it('writes a Nhật ký line when a run fails, in plain words', () => {
+    const gs = load({ Utilities: { formatDate: () => '20:07' } });
+    const logs: string[][] = [];
+    gs.log_ = (e: string, d: string) => logs.push([e, d]);
+    gs.addRuntime_ = () => undefined;
+    expect(() =>
+      gs.trackRun_(() => {
+        throw new Error(
+          'Lệnh gọi API tới classroom.courses.courseWork.list không thực hiện được với lỗi: The service is currently unavailable.',
+        );
+      }, 'hourlyJob'),
+    ).toThrow(/unavailable/);
+    // The same message is a temporary error: Classroom calls are retried
+    expect(
+      vm.runInContext(
+        "TRANSIENT_RE_.test('API call to classroom.courses.courseWork.list failed with error: The service is currently unavailable.')",
+        gs,
+      ),
+    ).toBe(true);
+    expect(logs[0][0]).toBe('Lượt chạy lỗi');
+    expect(logs[0][1]).toMatch(
+      /^Lượt chạy mỗi giờ không chạy xong sau \d+s: Google Classroom tạm thời không phản hồi/,
+    );
+  });
+
   it('measures how far the AI Speaking band is from the band the teacher confirmed', () => {
     const gs = load({ Utilities: { formatDate: () => '05/12' } });
     const at = vm.runInContext('new Date(Date.now() - 5 * 86400e3)', gs);

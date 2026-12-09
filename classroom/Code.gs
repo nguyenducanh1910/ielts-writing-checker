@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.9';
+const CLASSROOM_VERSION = '2026-12-10.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -302,7 +302,11 @@ function trackRun_(fn, name) {
   name = name || (fn && fn.name ? String(fn.name).replace(/_$/, '') : 'job');
   try { runStart_(name); } catch (e) { /* bỏ qua */ }
   let ok = false;
-  try { const r = fn(); ok = true; return r; } finally {
+  try { const r = fn(); ok = true; return r; } catch (e) {
+    // Lượt chạy hỏng vì lỗi (VD Google Classroom tạm thời không phản hồi): ghi Nhật ký rồi báo lỗi như cũ
+    try { log_('Lượt chạy lỗi', runErrorText_(name, e, Date.now() - t0)); } catch (e2) { /* bỏ qua */ }
+    throw e;
+  } finally {
     try { addRuntime_(Date.now() - t0); } catch (e) { /* bỏ qua */ }
     try { runEnd_(name, ok); } catch (e) { /* bỏ qua */ }
   }
@@ -355,6 +359,15 @@ function setRunStep_(step) {
   } catch (e) { /* bỏ qua */ }
 }
 
+function runErrorText_(name, e, ms) {
+  const msg = String((e && e.message) || e || '');
+  const why = /maximum execution time|thời gian thực thi tối đa/i.test(msg)
+    ? 'quá 6 phút, Google dừng lượt này'
+    : /classroom/i.test(msg) && TRANSIENT_RE_.test(msg)
+      ? 'Google Classroom tạm thời không phản hồi (lỗi phía Google), lượt sau sẽ chạy lại'
+      : TRANSIENT_RE_.test(msg) ? 'lỗi tạm thời của Google, lượt sau sẽ chạy lại' : 'lỗi';
+  return jobLabel_(name) + ' không chạy xong sau ' + Math.round(ms / 1000) + 's: ' + why + (RUN_ROW_ ? ' — đang làm: ' + RUN_ROW_ : '') + '. (' + msg.slice(0, 200) + ')';
+}
 function jobLabel_(name) {
   return { hourlyJob: 'Lượt chạy mỗi giờ', quickSyncJob: 'Lượt cập nhật nhanh', dailyReminderJob: 'Lượt nhắc nhở',
     dailyReportJob: 'Lượt báo cáo sáng', aiRetryJob: 'Lượt chấm lại AI', gradeSlotJob: 'Lượt chấm theo giờ', writingSyncJob: 'Lượt lấy điểm web Writing' }[name] || name;
@@ -1489,7 +1502,8 @@ function gradeAll_(opts) {
     if (!needsGrading_(r) && !pollForm) continue;
     if (narrow && rlForm && !rlQuick && /^Chờ:/.test(gs)) continue;
     if ((isAI || isWeb) && nAI >= cfg.maxAi) continue;
-    if (isAI && noTimeForAi_()) { nLater++; continue; } // để lượt sau, tránh bị Google dừng ở 6 phút
+    if ((isAI || isWeb) && noTimeForAi_()) { nLater++; continue; } // để lượt sau, tránh bị Google dừng ở 6 phút
+    if (isAI || isWeb) setRunStep_((isWeb ? 'gửi Writing lên web: ' : 'chấm AI: ') + RUN_ROW_); // lượt bị dừng sẽ ghi bước này
     if (opts.quick && (isAI || isWeb) && /^Chờ:/.test(gs)) continue;
     if ((stoppedByQuota || aiDown) && (isAI || (isRL && !rlForm))) { if (aiDown && isAI) nWait++; continue; } // phần cần AI để lần sau, phần khác chấm tiếp
 
@@ -1541,7 +1555,7 @@ function gradeAll_(opts) {
   const retryAt = aiDown ? scheduleAiRetry_() : '';
   return 'Chấm: ' + nRL + ' bài R/L, ' + nAI + ' lượt AI' + (nWeb ? ', ' + nWeb + ' bài Writing gửi lên web' : '') + (nErr ? ', ' + nErr + ' lỗi (xem cột Trạng thái chấm)' : '') +
     (nNotice ? ', báo ' + nNotice + ' HS bài thiếu phần' : '') +
-    (nLater ? ', để ' + nLater + ' bài AI sang lượt sau (không đủ thời gian chạy)' : '') +
+    (nLater ? ', để ' + nLater + ' bài AI/Writing sang lượt sau (không đủ thời gian chạy)' : '') +
     (stoppedByQuota ? ' — phần cần AI tạm dừng vì hết hạn mức Gemini, sẽ tiếp tục lần sau' : '') +
     (aiDown ? ' — Gemini quá tải: ' + nWait + ' bài chờ, ' + (retryAt ? 'thử lại lúc ' + retryAt : 'thử lại lần sau') + ', các bài khác vẫn chấm' : '');
 }
@@ -7160,7 +7174,7 @@ function indexBy_(rows, col) {
 }
 
 /** Lỗi tạm thời của Google (máy chủ bận, quá tải, hết thời gian chờ): thử lại sau vài giây là được. */
-const TRANSIENT_RE_ = /internal error|backend error|service (is )?unavailable|temporarily|try again|timed? ?out|deadline exceeded|rate limit|quota exceeded for quota metric|too many requests|\b(429|500|502|503|504)\b|empty response|address unavailable/i;
+const TRANSIENT_RE_ = /internal error|backend error|service (is )?(currently )?unavailable|currently unavailable|temporarily|try again|timed? ?out|deadline exceeded|rate limit|quota exceeded for quota metric|too many requests|\b(429|500|502|503|504)\b|empty response|address unavailable/i;
 
 /** Gọi fn; gặp lỗi tạm thời thì đợi rồi thử lại (tối đa 3 lần). Lỗi khác (thiếu quyền, không tìm thấy…) báo ngay. */
 function withRetry_(fn, waits) {

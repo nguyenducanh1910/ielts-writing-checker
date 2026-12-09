@@ -390,3 +390,9 @@ Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email
 ## 27. Tránh lượt chấm bị Google dừng (2026-12-09.9)
 
 - Bài Speaking chấm theo phiếu chi tiết mất lâu hơn. Hệ thống chỉ bắt đầu chấm một bài bằng AI khi lượt chạy còn ít nhất 2,5 phút; không đủ thì để bài đó sang lượt sau (Nhật ký ghi "để N bài AI sang lượt sau"). Reading/Listening và việc chuyển Writing lên web không đổi.
+
+## 28. Ghi lỗi lượt chạy vào Nhật ký (2026-12-10.1)
+
+- Chuyển bài Writing lên web cũng chỉ bắt đầu khi lượt chạy còn ít nhất 2,5 phút (bài để lại sẽ chuyển ở lượt 15 phút sau).
+- Lượt chạy hỏng vì lỗi (VD Google Classroom tạm thời không phản hồi) giờ có dòng "Lượt chạy lỗi" trong Nhật ký, ghi rõ lỗi phía Google hay lỗi khác. Trước đây những lượt này không để lại dòng nào.
+- Lỗi "service is currently unavailable" của Classroom nay được thử lại tự động như các lỗi tạm thời khác.
