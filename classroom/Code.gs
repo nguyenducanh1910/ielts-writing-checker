@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.7';
+const CLASSROOM_VERSION = '2026-12-09.8';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -152,6 +152,7 @@ const CONFIG_DEFAULTS = [
   ['Tự điền file phạt', false, 'Sau hạn nộp: điền Done / Late / Missed 10k vào file phạt của lớp (link ở cột "Link file phạt", sheet Lớp học)'],
   ['Điền file phạt cho bài hết hạn trong (ngày)', 14, 'Chỉ điền bài có hạn nộp trong N ngày gần nhất'],
   ['Tạo tab tháng sau trong file phạt từ ngày', 25, 'Từ ngày này hằng tháng, tự nhân bản tab tháng hiện tại thành tab tháng sau (0 = tắt)'],
+  ['Báo HS ngay khi bài thiếu phần', true, 'Email cho HS (mỗi lần nộp 1 email) khi bài thiếu Task, file trống, chưa có ghi âm, bấm Nộp mà chưa làm Form, hoặc làm Form mà chưa bấm Nộp'],
   ['Gửi email ôn tập cuối tuần', true, 'Chủ nhật (cùng giờ báo cáo): gửi mỗi HS các câu R/L làm sai trong 7 ngày qua kèm giải thích'],
 ];
 
@@ -288,6 +289,7 @@ function aiStatus_(subs) {
     waiting: waiting.length,
     stale: waiting.filter(w => w.hours >= WAIT_STALE_HOURS).length,
     waitingItems: waiting.slice(0, 15),
+    accuracy: (() => { try { return aiAccuracy_(); } catch (e) { return null; } })(),
   };
 }
 
@@ -953,6 +955,7 @@ function getConfig_() {
     penaltyDays: num('Điền file phạt cho bài hết hạn trong (ngày)', 14),
     penaltyTabDay: num('Tạo tab tháng sau trong file phạt từ ngày', 25),
     weeklyReview: bool('Gửi email ôn tập cuối tuần', true),
+    notifyIncomplete: bool('Báo HS ngay khi bài thiếu phần', true),
   };
 }
 
@@ -1311,33 +1314,94 @@ function externalLinks_(r) {
 }
 
 /**
- * Nhắc HS nộp lại (1 lần cho mỗi bài nộp) khi file trống hoặc là link ngoài Google Drive.
- * Không nhắc khi đã quá hạn nộp hơn 3 ngày.
+ * Báo HS ngay khi bài nộp thiếu phần (mỗi lần nộp 1 email, gộp mọi phần thiếu của bài đó):
+ *  empty: file trống · external: link ngoài Google Drive · noFile: chưa đính kèm file Writing ·
+ *  missingTask: thiếu Task n · noAudio: chưa có file ghi âm · noForm: bấm Nộp nhưng chưa có câu trả lời trên Form ·
+ *  notTurnedIn: đã làm Form nhưng chưa bấm Nộp trên Classroom.
+ * Không báo khi đã quá hạn hơn 3 ngày, hoặc khi hạn mức email hôm nay còn ít (để dành cho email kết quả, nhắc nhở).
  */
-function notifyResubmit_(r, cw, kind, cfg) {
-  try {
-    const email = String(r[S['Email']] || '').trim();
-    if (!email) return;
-    const due = r[S['Hạn nộp']];
-    if (due instanceof Date && Date.now() - due.getTime() > 3 * 86400e3) return;
-    const props = PropertiesService.getScriptProperties();
-    const key = 'RESUBMIT_' + String(r[S['Submission ID']]).slice(0, 80);
-    if (props.getProperty(key)) return;
-    const title = String(r[S['Bài tập']] || '').trim();
-    const why = kind === 'empty'
-      ? 'File bài làm em nộp đang <b>trống</b> (chưa có nội dung), nên thầy/cô chưa chấm được.'
-      : 'Em nộp <b>link ngoài Google Drive</b> (VD OneDrive), hệ thống không mở được nên chưa chấm được.';
-    const how = kind === 'empty'
-      ? 'Em mở lại bài trên Google Classroom, bấm <b>Huỷ nộp</b>, đính kèm đúng file đã làm (Google Docs/Word, ảnh hoặc PDF; ghi âm mp3/m4a cho Speaking) rồi bấm <b>Nộp</b> lại nhé.'
-      : 'Em mở lại bài trên Google Classroom, bấm <b>Huỷ nộp</b>, tải file lên trực tiếp bằng nút <b>Thêm hoặc tạo → Tệp</b> (hoặc chọn từ Google Drive) rồi bấm <b>Nộp</b> lại nhé.';
-    const body = emHeader_('Nhắc nộp lại bài', esc_(title), esc_(String(r[S['Lớp']] || ''))) +
-      emRow_('Chào ' + esc_(String(r[S['Học sinh']] || 'em')) + ',') +
-      emRow_(why) + emRow_(how) +
-      emRow_(emButton_(String(cw[C['Link']] || 'https://classroom.google.com'), 'Mở bài trên Classroom'), '18px 28px 0') +
-      emSign_(cfg.teacherName || 'Thầy/cô', 'Cảm ơn em!');
-    MailApp.sendEmail({ to: email, subject: 'Nhắc nộp lại bài: ' + title, htmlBody: emShell_(body, 'Bài ' + title + ' cần nộp lại') });
-    props.setProperty(key, new Date().toISOString());
-  } catch (e) { log_('Lỗi nhắc nộp lại', e.message); }
+const NOTICE_GRACE_MS_ = 30 * 60000;   // bấm Nộp trước khi làm Form: chờ 30 phút mới báo
+const NOTICE_MIN_QUOTA_ = 30;
+function rlNoticeKind_(r, result) {
+  const turned = r[S['Nộp lúc']];
+  if (result.waiting && turned) {
+    const t = new Date(turned).getTime();
+    return !isNaN(t) && Date.now() - t >= NOTICE_GRACE_MS_ ? 'noForm' : '';
+  }
+  if (!turned && !result.waiting && /^Đã chấm/.test(String(result.status || '')) &&
+      [STATUS.NOT_YET, STATUS.MISSING].indexOf(r[S['Trạng thái']]) >= 0) return 'notTurnedIn';
+  return '';
+}
+function queueNotice_(notices, r, cw, kind, detail) {
+  const id = String(r[S['Submission ID']] || '');
+  if (!id || !String(r[S['Email']] || '').trim()) return;
+  const n = notices[id] || (notices[id] = { r, cw, kinds: {} });
+  (n.kinds[kind] = n.kinds[kind] || []).push(String(detail || ''));
+}
+function sendNotices_(notices, cfg) {
+  const ids = Object.keys(notices);
+  if (!ids.length || cfg.notifyIncomplete === false) return 0;
+  const props = PropertiesService.getScriptProperties();
+  let sent = 0, lowQuota = false;
+  ids.forEach(id => {
+    const n = notices[id], r = n.r;
+    try {
+      const due = r[S['Hạn nộp']];
+      if (due instanceof Date && Date.now() - due.getTime() > 3 * 86400e3) return;
+      const turned = r[S['Nộp lúc']] ? String(new Date(r[S['Nộp lúc']]).getTime()) : '';
+      const key = 'NOTICE_' + id.slice(0, 80);
+      let prev = null;
+      try { prev = JSON.parse(props.getProperty(key) || 'null'); } catch (e) { prev = null; }
+      const done = prev && prev.at === turned ? prev.kinds : [];
+      if (props.getProperty('RESUBMIT_' + id.slice(0, 80))) done.push('empty', 'external'); // nhắc theo cách cũ (trước 12/2026)
+      const kinds = Object.keys(n.kinds).filter(k => done.indexOf(k) < 0);
+      if (!kinds.length) return;
+      if (MailApp.getRemainingDailyQuota() < NOTICE_MIN_QUOTA_) { lowQuota = true; return; }
+      const mail = noticeEmail_(r, n.cw, kinds, n.kinds, cfg);
+      MailApp.sendEmail({ to: String(r[S['Email']]).trim(), subject: mail.subject, htmlBody: mail.html, name: cfg.teacherName || undefined });
+      props.setProperty(key, JSON.stringify({ at: turned, kinds: done.concat(kinds) }));
+      sent++;
+    } catch (e) { log_('Lỗi báo HS bài thiếu phần', (r[S['Học sinh']] || '') + ': ' + e.message); }
+  });
+  if (lowQuota) log_('Chưa báo HS bài thiếu phần', 'Hạn mức email hôm nay còn dưới ' + NOTICE_MIN_QUOTA_ + ': để dành cho email kết quả và nhắc nhở.');
+  return sent;
+}
+function noticeEmail_(r, cw, kinds, details, cfg) {
+  const title = String(r[S['Bài tập']] || '').trim();
+  const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  const parts = k => uniq(details[k] || []).map(x => String(x).replace(/^(\d)$/, 'Task $1'));
+  const formSkill = k => uniq(parts(k).map(x => (x.match(/Reading|Listening/) || [''])[0])).join(' và ') || 'Reading/Listening';
+  const email = String(r[S['Email']] || '').trim();
+  const why = [], how = [];
+  const fix = 'Em mở lại bài trên Google Classroom, bấm <b>Huỷ nộp</b>, bổ sung vào đúng file rồi bấm <b>Nộp</b> lại nhé.';
+  if (kinds.indexOf('empty') >= 0) why.push('File bài làm em nộp đang <b>trống</b> (chưa có nội dung).');
+  if (kinds.indexOf('external') >= 0) {
+    why.push('Em nộp <b>link ngoài Google Drive</b> (VD OneDrive), hệ thống không mở được.');
+    how.push('Em mở lại bài trên Google Classroom, bấm <b>Huỷ nộp</b>, tải file lên trực tiếp bằng nút <b>Thêm hoặc tạo → Tệp</b> (hoặc chọn từ Google Drive) rồi bấm <b>Nộp</b> lại nhé.');
+  }
+  if (kinds.indexOf('noFile') >= 0) why.push('Em đã bấm Nộp nhưng <b>chưa đính kèm file bài Writing</b>.');
+  if (kinds.indexOf('missingTask') >= 0) {
+    const tasks = parts('missingTask');
+    why.push('Bài Writing của em còn thiếu <b>' + tasks.join(' và ') + '</b>: phần bài làm của ' + (tasks.length > 1 ? 'các Task này' : 'Task này') + ' trong file đang trống.');
+  }
+  if (kinds.indexOf('noAudio') >= 0) why.push('Em đã bấm Nộp nhưng <b>chưa có file ghi âm</b> bài nói (mp3/m4a).');
+  if (why.length && how.length === 0) how.push(fix);
+  if (kinds.indexOf('noForm') >= 0) {
+    why.push('Em đã bấm Nộp trên Classroom nhưng thầy/cô <b>chưa thấy bài làm của em trên Google Form ' + esc_(formSkill('noForm')) + '</b>. Có thể em chưa bấm <b>Gửi</b> ở cuối Form, hoặc làm Form bằng một tài khoản Google khác.');
+    how.push('Em mở Form trong bài tập, làm và bấm <b>Gửi</b> bằng đúng tài khoản <b>' + esc_(email) + '</b> nhé.');
+  }
+  if (kinds.indexOf('notTurnedIn') >= 0) {
+    why.push('Em đã làm Form <b>' + esc_(formSkill('notTurnedIn')) + '</b> rồi nhưng <b>chưa bấm Nộp</b> trên Classroom, nên bài vẫn đang tính là chưa nộp.');
+    how.push('Em mở bài trên Google Classroom và bấm <b>Nộp</b> (Turn in) nhé.');
+  }
+  if (kinds.indexOf('missingTask') >= 0) how.push('Nếu em cố ý chỉ làm một phần thì bỏ qua email này; thầy/cô vẫn chấm phần em đã làm.');
+  const body = emHeader_(kinds.length === 1 && kinds[0] === 'notTurnedIn' ? 'Nhớ bấm Nộp bài' : 'Bài nộp còn thiếu', esc_(title), esc_(String(r[S['Lớp']] || ''))) +
+    emRow_('Chào ' + esc_(String(r[S['Học sinh']] || 'em')) + ',') +
+    why.map(x => emRow_(x)).join('') + how.map(x => emRow_(x)).join('') +
+    emRow_(emButton_(String((cw && cw[C['Link']]) || 'https://classroom.google.com'), 'Mở bài trên Classroom'), '18px 28px 0') +
+    emSign_(cfg.teacherName || 'Thầy/cô', 'Cảm ơn em!');
+  const subject = (kinds.length === 1 && kinds[0] === 'notTurnedIn' ? 'Nhớ bấm Nộp bài: ' : 'Bài nộp còn thiếu: ') + title;
+  return { subject, html: emShell_(body, subject) };
 }
 
 function submissionWork_(s) {
@@ -1387,6 +1451,7 @@ function gradeAll_(opts) {
   const bands = loadBands_();
   const formCache = opts.formCache || {}, taskCache = {}, webCtx = {};
   let nRL = 0, nAI = 0, nWeb = 0, nErr = 0, stoppedByQuota = false, aiDown = false, nWait = 0;
+  const notices = {}; // báo HS bài thiếu phần: gom theo bài nộp, gửi 1 email sau khi chấm xong
   subT.gradeBuf = {};
   try {
   for (let i = 0; i < subT.rows.length; i++) {
@@ -1461,14 +1526,17 @@ function gradeAll_(opts) {
     if (result.skip) continue; // chưa có gì để chấm (không ghi gì)
     writeGrade_(subT, i, result);
     if (result.usedAI || (!result.noAI && !isRL)) flushGrades_(subT);
-    if (result.resubmit) notifyResubmit_(r, cw, result.resubmit, cfg);
+    const notice = result.resubmit || (isRL ? rlNoticeKind_(r, result) : '');
+    if (notice) queueNotice_(notices, r, cw, notice, result.missingTask || skill);
   }
   } finally {
     flushGrades_(subT);
     subT.gradeBuf = null;
   }
+  const nNotice = sendNotices_(notices, cfg);
   const retryAt = aiDown ? scheduleAiRetry_() : '';
   return 'Chấm: ' + nRL + ' bài R/L, ' + nAI + ' lượt AI' + (nWeb ? ', ' + nWeb + ' bài Writing gửi lên web' : '') + (nErr ? ', ' + nErr + ' lỗi (xem cột Trạng thái chấm)' : '') +
+    (nNotice ? ', báo ' + nNotice + ' HS bài thiếu phần' : '') +
     (stoppedByQuota ? ' — phần cần AI tạm dừng vì hết hạn mức Gemini, sẽ tiếp tục lần sau' : '') +
     (aiDown ? ' — Gemini quá tải: ' + nWait + ' bài chờ, ' + (retryAt ? 'thử lại lúc ' + retryAt : 'thử lại lần sau') + ', các bài khác vẫn chấm' : '');
 }
@@ -1861,12 +1929,12 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
       if (content.notes.length) return { status: 'Lỗi — cần kiểm tra tay: ' + content.notes.join(' ') + ' Nhờ HS đổi sang mp3/m4a và nộp lại.', stamp: true, noAI: true };
       const ext = externalLinks_(r);
       if (ext.length) return { status: 'Lỗi — cần kiểm tra tay: HS nộp link ngoài Google Drive (' + ext.join(', ') + '), hệ thống không nghe được. Đã nhắc HS nộp lại file ghi âm.', stamp: true, noAI: true, resubmit: 'external' };
-      return { status: 'Bỏ qua: chưa có file ghi âm (mp3/m4a/wav…).', stamp: true, noAI: true };
+      return { status: 'Bỏ qua: chưa có file ghi âm (mp3/m4a/wav…).', stamp: true, noAI: true, resubmit: 'noAudio' };
     }
   } else {
     const essay = writingEssay_(r, cw, skill, cfg, false);
     if (essay.text) content = { parts: [{ text: essay.text }], notes: [] };
-    else if (essay.stop) return { status: essay.stop, stamp: true, noAI: true, resubmit: essay.resubmit };
+    else if (essay.stop) return { status: essay.stop, stamp: true, noAI: true, resubmit: essay.resubmit, missingTask: essay.missingTask };
     else content = collectFileParts_(String(r[S['File IDs']] || ''), r[S['Bài làm']]);
   }
   if (!content.parts.length) {
@@ -2403,7 +2471,8 @@ function writeSpeakingReviewDoc_(body, r, d, overall) {
 }
 
 // ---- Hiệu chỉnh chấm Speaking: bài thầy đã duyệt làm mẫu + độ lệch AI so với thầy ----
-const SPK_HEADERS = ['Submission ID', 'Lớp', 'Bài tập', 'Học sinh', 'Chấm lúc', 'AI FC', 'AI LR', 'AI GRA', 'AI P', 'AI Band', 'Band thầy', 'Bản chép lời', 'Dùng làm mẫu', 'Duyệt lúc'];
+const SPK_HEADERS = ['Submission ID', 'Lớp', 'Bài tập', 'Học sinh', 'Chấm lúc', 'AI FC', 'AI LR', 'AI GRA', 'AI P', 'AI Band', 'Band thầy', 'Bản chép lời', 'Dùng làm mẫu', 'Duyệt lúc',
+  'Tự duyệt']; // Tự duyệt: hệ thống tự duyệt (thầy không xem) — không tính độ lệch, không làm bài mẫu
 const K_ = indexMap_(SPK_HEADERS);
 const SPEAKING_SPREAD_ =
   'Differentiate between candidates: use the whole band range that the evidence supports (e.g. 4.0, 4.5, 5.5, 6.5), not a default Band 5. ' +
@@ -2411,7 +2480,10 @@ const SPEAKING_SPREAD_ =
   'In every criterion comment quote at least one short piece of evidence from the transcript.';
 
 function spkTable_() {
-  initTable_(SH.SPK, SPK_HEADERS);
+  const sh = initTable_(SH.SPK, SPK_HEADERS);
+  const n = SPK_HEADERS.length;
+  if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+  if (String(sh.getRange(1, n).getValue()) !== SPK_HEADERS[n - 1]) { sh.getRange(1, n).setValue(SPK_HEADERS[n - 1]); styleHeader_(sh, n); }
   return readTable_(SH.SPK, SPK_HEADERS);
 }
 
@@ -2420,7 +2492,7 @@ function recordSpeakingAi_(r, bands, overall, transcript) {
   const t = spkTable_();
   const id = String(r[S['Submission ID']]);
   const row = [id, r[S['Lớp']], r[S['Bài tập']], r[S['Học sinh']], new Date(),
-    bands[0], bands[1], bands[2], bands[3], overall, '', String(transcript || '').slice(0, 3000), true, ''];
+    bands[0], bands[1], bands[2], bands[3], overall, '', String(transcript || '').slice(0, 3000), true, '', ''];
   const i = t.rows.findIndex(x => String(x[K_['Submission ID']]) === id);
   if (i >= 0) {
     row[K_['Dùng làm mẫu']] = t.rows[i][K_['Dùng làm mẫu']] === false ? false : true;
@@ -2432,15 +2504,50 @@ function recordSpeakingAi_(r, bands, overall, transcript) {
 }
 
 /** Thầy duyệt gửi bài Speaking: band cuối cùng của thầy thành bài mẫu cho các lần chấm sau. */
-function recordSpeakingFinal_(r) {
+function recordSpeakingFinal_(r, auto) {
   const band = Number(r[S['Band']]);
   if (r[S['Band']] === '' || isNaN(band)) return;
   const t = spkTable_();
   const id = String(r[S['Submission ID']]);
   const i = t.rows.findIndex(x => String(x[K_['Submission ID']]) === id);
   if (i < 0) return;
-  t.sh.getRange(i + 2, K_['Band thầy'] + 1).setValue(band);
+  t.sh.getRange(i + 2, K_['Band thầy'] + 1, 1, 1).setValue(band);
   t.sh.getRange(i + 2, K_['Duyệt lúc'] + 1).setValue(new Date());
+  t.sh.getRange(i + 2, K_['Tự duyệt'] + 1).setValue(auto ? true : '');
+}
+
+/**
+ * Độ lệch band AI so với band thầy chốt (bài Speaking thầy đã duyệt, bỏ bài hệ thống tự duyệt), trong DAYS ngày.
+ * bias = AI − thầy (dương: AI chấm cao hơn thầy).
+ */
+const AI_ACC_DAYS_ = 60;
+function aiAccuracy_() {
+  let t;
+  try { t = spkTable_(); } catch (e) { return null; }
+  const since = Date.now() - AI_ACC_DAYS_ * 86400e3;
+  const rows = t.rows.filter(x => x[K_['Tự duyệt']] !== true && x[K_['Band thầy']] !== '' && x[K_['AI Band']] !== '' &&
+    !isNaN(Number(x[K_['Band thầy']])) && !isNaN(Number(x[K_['AI Band']])) &&
+    x[K_['Duyệt lúc']] instanceof Date && x[K_['Duyệt lúc']].getTime() >= since);
+  const auto = t.rows.filter(x => x[K_['Tự duyệt']] === true && x[K_['Duyệt lúc']] instanceof Date && x[K_['Duyệt lúc']].getTime() >= since).length;
+  const d = rows.map(x => Number(x[K_['AI Band']]) - Number(x[K_['Band thầy']]));
+  const share = f => d.length ? Math.round(d.filter(f).length / d.length * 100) : null;
+  const tz = Session.getScriptTimeZone();
+  return {
+    days: AI_ACC_DAYS_,
+    speaking: {
+      n: d.length,
+      bias: d.length ? Math.round(d.reduce((a, b) => a + b, 0) / d.length * 100) / 100 : null,
+      within: share(x => Math.abs(x) <= 0.5),
+      exact: share(x => x === 0),
+      higher: d.filter(x => x > 0).length,
+      lower: d.filter(x => x < 0).length,
+      auto,
+      gaps: rows.map((x, k) => ({ x, diff: d[k] })).filter(g => Math.abs(g.diff) >= 1)
+        .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff) || b.x[K_['Duyệt lúc']] - a.x[K_['Duyệt lúc']]).slice(0, 5)
+        .map(g => ({ student: pStr_(g.x[K_['Học sinh']]), title: pStr_(g.x[K_['Bài tập']]), ai: Number(g.x[K_['AI Band']]),
+          final: Number(g.x[K_['Band thầy']]), at: Utilities.formatDate(g.x[K_['Duyệt lúc']], tz, 'dd/MM') })),
+    },
+  };
 }
 
 /** Bài mẫu (band thầy đã duyệt, nhiều mức band khác nhau) + độ lệch trung bình AI so với thầy. */
@@ -2448,7 +2555,7 @@ function speakingCalibration_(r) {
   let t;
   try { t = spkTable_(); } catch (e) { return ''; }
   const id = String(r[S['Submission ID']]);
-  const done = t.rows.filter(x => x[K_['Dùng làm mẫu']] !== false && x[K_['Band thầy']] !== '' && !isNaN(Number(x[K_['Band thầy']])) &&
+  const done = t.rows.filter(x => x[K_['Dùng làm mẫu']] !== false && x[K_['Tự duyệt']] !== true && x[K_['Band thầy']] !== '' && !isNaN(Number(x[K_['Band thầy']])) &&
     String(x[K_['Submission ID']]) !== id && String(x[K_['Bản chép lời']]).length > 80)
     .sort((a, b) => (b[K_['Duyệt lúc']] || 0) - (a[K_['Duyệt lúc']] || 0));
   if (!done.length) return '';
@@ -3321,7 +3428,7 @@ function sendToWritingSite_(r, cw, skill, cfg, webCtx) {
   if (prompt.length < 10) throw new PermanentError('Thiếu đề bài: dán đề vào cột "Đề bài cho AI" trong sheet Bài tập');
 
   const essay = writingEssay_(r, cw, skill, cfg, true);
-  if (!essay.text) return { status: essay.stop || ('Bỏ qua: ' + essay.note), stamp: true, resubmit: essay.resubmit };
+  if (!essay.text) return { status: essay.stop || ('Bỏ qua: ' + essay.note), stamp: true, resubmit: essay.resubmit, missingTask: essay.missingTask };
 
   const rawTurned = r[S['Nộp lúc']] ? new Date(r[S['Nộp lúc']]) : null;
   const turned = rawTurned && !isNaN(rawTurned.getTime()) ? rawTurned : new Date();
@@ -3416,12 +3523,12 @@ function writingEssay_(r, cw, skill, cfg, allowOcr) {
       return { text: '', stop: 'Lỗi — cần kiểm tra tay: file Writing mẫu còn trống ở Task ' + task + ', HS nộp bài ở file khác (' + names + ')' };
     }
     if (media.length) return { text: '', stop: 'Lỗi — cần kiểm tra tay: file Writing mẫu còn trống ở Task ' + task + ', HS nộp kèm ảnh/PDF (có thể là bài viết tay)' };
-    return { text: '', stop: 'Bỏ qua: HS chưa viết Task ' + task + ' (phần ' + (sawMark ? 'dưới dòng "TASK ' + task + ' – Answer"' : 'bài làm dưới đề') + ' trống)' };
+    return { text: '', stop: 'Bỏ qua: HS chưa viết Task ' + task + ' (phần ' + (sawMark ? 'dưới dòng "TASK ' + task + ' – Answer"' : 'bài làm dưới đề') + ' trống)', resubmit: 'missingTask', missingTask: task };
   }
   if (templated && sawDoc) {
     return { text: '', stop: 'Lỗi: không thấy dòng "TASK ' + task + ' – Answer" trong file Word của HS (có thể đã bị xoá) — cần kiểm tra tay' };
   }
-  if (templated && !sawDoc && !media.length) return { text: '', stop: 'Bỏ qua: HS chưa nộp file Writing' };
+  if (templated && !sawDoc && !media.length) return { text: '', stop: 'Bỏ qua: HS chưa nộp file Writing', resubmit: externalLinks_(r).length ? 'external' : 'noFile' };
   const text = texts.join('\n\n').replace(/\r/g, '').trim();
   if (text) return { text, usedAI: false };
   if (!allowOcr) return { text: '', note: '' };
@@ -6673,11 +6780,18 @@ function autoApproveOverdue_() {
   if (!rows.length) return '';
   const sh = rawSheet_(t);
   rows.forEach(i => { t.rows[i][S['Duyệt gửi']] = true; sh.getRange(i + 2, S['Duyệt gửi'] + 1).setValue(true); });
+  // Nhớ bài hệ thống tự duyệt: band chưa được thầy xem, không tính vào độ lệch AI / bài mẫu
+  let autoIds = {};
+  try { autoIds = JSON.parse(props.getProperty('AUTO_APPROVED_IDS') || '{}'); } catch (e) { autoIds = {}; }
+  rows.forEach(i => { autoIds[String(t.rows[i][S['Submission ID']])] = true; });
+  props.setProperty('AUTO_APPROVED_IDS', JSON.stringify(autoIds));
   return 'Tự duyệt ' + rows.length + ' bài chờ duyệt quá ' + hours + ' giờ';
 }
 
 function sendApprovedFeedback_() {
   const cfg = getConfig_();
+  let autoIds = {};
+  try { autoIds = JSON.parse(PropertiesService.getScriptProperties().getProperty('AUTO_APPROVED_IDS') || '{}'); } catch (e) { autoIds = {}; }
   const t = readTable_(SH.SUB, SUB_HEADERS);
   let sent = 0, skipped = 0;
   let cwById = null, keys = null, info = null;
@@ -6711,12 +6825,12 @@ function sendApprovedFeedback_() {
       }
     }
     const attachments = [];
-    const m = String(r[S['File nhận xét']] || '').match(/\/d\/([\w-]+)/);
-    if (m) {
-      try { attachments.push(DriveApp.getFileById(m[1]).getAs(MimeType.PDF).setName('Nhan xet - ' + r[S['Bài tập']] + '.pdf')); }
+    const docId = feedbackDocId_(r);
+    if (docId) {
+      try { attachments.push(DriveApp.getFileById(docId).getAs(MimeType.PDF).setName('Nhan xet - ' + r[S['Bài tập']] + '.pdf')); }
       catch (e) { /* gửi không đính kèm */ }
     }
-    if (String(r[S['Kỹ năng']]) === 'Speaking') { try { recordSpeakingFinal_(r); } catch (e) { /* bỏ qua */ } }
+    if (String(r[S['Kỹ năng']]) === 'Speaking') { try { recordSpeakingFinal_(r, autoIds[String(r[S['Submission ID']])] === true); } catch (e) { /* bỏ qua */ } }
     let mail = String(r[S['Kỹ năng']]) === 'Speaking' ? speakingMail_(r, cfg) : null;
     if (mail && mail.pdf) attachments.splice(0, attachments.length, mail.pdf);
     if (!mail) mail = feedbackEmail_(r, cfg, attachments.length > 0);
@@ -6725,8 +6839,10 @@ function sendApprovedFeedback_() {
       attachments, name: cfg.teacherName || undefined,
     });
     t.sh.getRange(i + 2, S['Đã gửi lúc'] + 1).setValue(new Date());
+    delete autoIds[String(r[S['Submission ID']])];
     sent++;
   }
+  try { PropertiesService.getScriptProperties().setProperty('AUTO_APPROVED_IDS', JSON.stringify(autoIds)); } catch (e) { /* bỏ qua */ }
   return sent || skipped ? 'Đã gửi ' + sent + ' nhận xét' + (skipped ? ', ' + skipped + ' chờ vì hết hạn mức email hôm nay' : '') + '.' : '';
 }
 
@@ -7428,10 +7544,21 @@ function portalUpdateSubmission_(p) {
     r[S['Duyệt gửi']] = p.approve === true;
     t.sh.getRange(row, S['Duyệt gửi'] + 1).setValue(r[S['Duyệt gửi']]);
   }
+  if (p.approve !== undefined || p.band !== undefined) unmarkAutoApproved_([String(r[S['Submission ID']])]); // thầy đã xem bài này
   let message = 'Đã lưu.';
   if (p.approve === true && p.sendNow === true) message = sendApprovedFeedback_() || 'Đã duyệt. Email sẽ gửi ở lần chạy tự động kế tiếp.';
   const fresh = pFindSub_(p.id).r;
   return { message, row: pSubView_(fresh, pCwLinks_(readTable_(SH.CW, CW_HEADERS).rows)) };
+}
+
+function unmarkAutoApproved_(ids) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const autoIds = JSON.parse(props.getProperty('AUTO_APPROVED_IDS') || '{}');
+    let changed = false;
+    ids.forEach(id => { if (autoIds[id]) { delete autoIds[id]; changed = true; } });
+    if (changed) props.setProperty('AUTO_APPROVED_IDS', JSON.stringify(autoIds));
+  } catch (e) { /* bỏ qua */ }
 }
 
 /** Tên + loại của các file HS nộp (để biết file nào là ghi âm). */
@@ -7502,6 +7629,7 @@ function portalApproveMany_(p) {
     if (ids.indexOf(String(r[S['Submission ID']])) < 0) return;
     if (r[S['Đã gửi lúc']] || !/chờ duyệt|^Đã chấm/.test(String(r[S['Trạng thái chấm']] || ''))) { skipped++; return; }
     if (r[S['Duyệt gửi']] !== true) t.sh.getRange(i + 2, S['Duyệt gửi'] + 1).setValue(true);
+    unmarkAutoApproved_([String(r[S['Submission ID']])]);
     n++;
   });
   let message = 'Đã duyệt ' + n + ' bài' + (skipped ? ' (bỏ qua ' + skipped + ' bài đã gửi hoặc chưa chấm xong)' : '') + '.';

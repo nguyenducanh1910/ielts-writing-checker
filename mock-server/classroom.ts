@@ -440,6 +440,29 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         ],
         newClasses,
         aiDownSince: '',
+        ai: {
+          callsToday: 12,
+          downSince: '',
+          lastProblem: null,
+          waiting: 0,
+          stale: 0,
+          waitingItems: [],
+          accuracy: {
+            days: 60,
+            speaking: {
+              n: 24,
+              bias: 0.31,
+              within: 79,
+              exact: 46,
+              higher: 10,
+              lower: 3,
+              auto: 2,
+              gaps: [
+                { student: 'Hoàng Quang Vinh', title: 'L24 LS', ai: 6, final: 5, at: '05/12' },
+              ],
+            },
+          },
+        },
         templates: CLASSES.filter((c) => c.hasPenaltyFile).map((c) => ({ id: c.id, name: c.name })),
         todoItems: {
           manual: state.subs

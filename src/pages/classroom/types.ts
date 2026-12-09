@@ -189,7 +189,25 @@ export interface WaitingItem {
   hours: number;
 }
 
+export interface AiAccuracy {
+  days: number;
+  speaking: {
+    n: number;
+    /** Average (AI − teacher). Positive: the AI is more generous. */
+    bias: number | null;
+    /** % of results within 0.5 band of the teacher's. */
+    within: number | null;
+    exact: number | null;
+    higher: number;
+    lower: number;
+    /** Results the system approved by itself (not counted). */
+    auto: number;
+    gaps: Array<{ student: string; title: string; ai: number; final: number; at: string }>;
+  };
+}
+
 export interface AiStatus {
+  accuracy?: AiAccuracy | null;
   callsToday: number;
   downSince: string;
   lastProblem: { at: string; kind: string; msg: string } | null;

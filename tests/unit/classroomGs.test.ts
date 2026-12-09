@@ -1211,6 +1211,141 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.speakingMail_(r, { teacherName: 'T' })).toBeNull();
   });
 
+  it('tells a student at once what is missing from a submission (one email per hand-in)', () => {
+    const props = memoryProps();
+    const mails: any[] = [];
+    let quota = 90;
+    const gs = load({
+      PropertiesService: props.service,
+      MailApp: { sendEmail: (m: any) => mails.push(m), getRemainingDailyQuota: () => quota },
+    });
+    gs.log_ = () => undefined;
+    const { S, C, STATUS } = gs.__;
+    const at = (iso: string) => vm.runInContext(`new Date(${JSON.stringify(iso)})`, gs);
+    const soon = new Date(Date.now() + 86400e3).toISOString();
+    const row = (id: string, extra: Record<string, unknown> = {}) => {
+      const r: unknown[] = new Array(25).fill('');
+      r[S['Submission ID']] = id;
+      r[S['Email']] = 'hs@example.com';
+      r[S['Học sinh']] = 'Lan';
+      r[S['Lớp']] = 'IELTS 9';
+      r[S['Bài tập']] = 'L30 Full test';
+      r[S['Hạn nộp']] = at(soon);
+      r[S['Nộp lúc']] = at(new Date(Date.now() - 3600e3).toISOString());
+      r[S['Trạng thái']] = STATUS.ON_TIME;
+      Object.entries(extra).forEach(([k, v]) => (r[S[k]] = v));
+      return r;
+    };
+    const cw: unknown[] = new Array(30).fill('');
+    cw[C['Link']] = 'https://classroom.google.com/c/x';
+    const cfg = { teacherName: 'Thầy Đức Anh', notifyIncomplete: true };
+    // Both Writing tasks empty: one email naming both
+    const r1 = row('s1');
+    let n: Record<string, unknown> = {};
+    gs.queueNotice_(n, r1, cw, 'missingTask', 1);
+    gs.queueNotice_(n, r1, cw, 'missingTask', 2);
+    expect(gs.sendNotices_(n, cfg)).toBe(1);
+    expect(mails[0].subject).toBe('Bài nộp còn thiếu: L30 Full test');
+    expect(mails[0].htmlBody).toContain('còn thiếu <b>Task 1 và Task 2</b>');
+    expect(mails[0].htmlBody).toContain('Huỷ nộp');
+    // Same hand-in again: no second email
+    n = {};
+    gs.queueNotice_(n, r1, cw, 'missingTask', 2);
+    expect(gs.sendNotices_(n, cfg)).toBe(0);
+    // Handed in again (new time), still missing: told again
+    r1[S['Nộp lúc']] = at(new Date().toISOString());
+    n = {};
+    gs.queueNotice_(n, r1, cw, 'missingTask', 2);
+    expect(gs.sendNotices_(n, cfg)).toBe(1);
+    expect(mails[1].htmlBody).toContain('còn thiếu <b>Task 2</b>');
+    // Turned in on Classroom but no Form answers: wait 30 minutes first
+    expect(gs.rlNoticeKind_(row('s2'), { waiting: true })).toBe('noForm');
+    expect(
+      gs.rlNoticeKind_(row('s2', { 'Nộp lúc': at(new Date(Date.now() - 600e3).toISOString()) }), {
+        waiting: true,
+      }),
+    ).toBe('');
+    // Form done but not turned in
+    expect(
+      gs.rlNoticeKind_(row('s3', { 'Nộp lúc': '', 'Trạng thái': STATUS.NOT_YET }), {
+        status: 'Đã chấm',
+      }),
+    ).toBe('notTurnedIn');
+    expect(gs.rlNoticeKind_(row('s4'), { status: 'Đã chấm' })).toBe('');
+    n = {};
+    const r3 = row('s3', { 'Nộp lúc': '', 'Trạng thái': STATUS.NOT_YET });
+    gs.queueNotice_(n, r3, cw, 'notTurnedIn', 'Listening');
+    gs.sendNotices_(n, cfg);
+    expect(mails[2].subject).toBe('Nhớ bấm Nộp bài: L30 Full test');
+    expect(mails[2].htmlBody).toContain('Form <b>Listening</b>');
+    // Long overdue, or the email quota running low: nothing sent
+    n = {};
+    gs.queueNotice_(
+      n,
+      row('s5', { 'Hạn nộp': at(new Date(Date.now() - 5 * 86400e3).toISOString()) }),
+      cw,
+      'noForm',
+      'Reading',
+    );
+    expect(gs.sendNotices_(n, cfg)).toBe(0);
+    quota = 10;
+    n = {};
+    gs.queueNotice_(n, row('s6'), cw, 'noAudio', 'Speaking');
+    expect(gs.sendNotices_(n, cfg)).toBe(0);
+    // Switched off in Cấu hình
+    quota = 90;
+    expect(gs.sendNotices_(n, { notifyIncomplete: false })).toBe(0);
+    expect(gs.sendNotices_(n, cfg)).toBe(1);
+    expect(mails[3].htmlBody).toContain('chưa có file ghi âm');
+  });
+
+  it('measures how far the AI Speaking band is from the band the teacher confirmed', () => {
+    const gs = load({ Utilities: { formatDate: () => '05/12' } });
+    const at = vm.runInContext('new Date(Date.now() - 5 * 86400e3)', gs);
+    const old = vm.runInContext('new Date(Date.now() - 90 * 86400e3)', gs);
+    const spk = (ai: number, final: number | '', when = at, auto: boolean | '' = '') => [
+      'id',
+      'IELTS 9',
+      'L29 LS',
+      'Lan',
+      at,
+      5,
+      5,
+      5,
+      5,
+      ai,
+      final,
+      't',
+      true,
+      when,
+      auto,
+    ];
+    gs.spkTable_ = () => ({
+      rows: [
+        spk(6, 5), // AI 1 band higher
+        spk(5.5, 5.5),
+        spk(5, 5.5), // AI lower
+        spk(6, 6),
+        spk(5, ''), // not confirmed yet
+        spk(7, 5, old), // too old
+        spk(6, 6, at, true), // approved by the system
+      ],
+    });
+    const acc = gs.aiAccuracy_();
+    expect(acc.speaking).toMatchObject({
+      n: 4,
+      bias: 0.13,
+      within: 75,
+      exact: 50,
+      higher: 1,
+      lower: 1,
+      auto: 1,
+    });
+    expect(acc.speaking.gaps).toEqual([
+      { student: 'Lan', title: 'L29 LS', ai: 6, final: 5, at: '05/12' },
+    ]);
+  });
+
   it('the Speaking prompt carries the 10 sub-criteria scoring guide', () => {
     const gs = load();
     expect(gs.SPEAKING_SUB_GUIDE_ ?? vm.runInContext('SPEAKING_SUB_GUIDE_', gs)).toContain(

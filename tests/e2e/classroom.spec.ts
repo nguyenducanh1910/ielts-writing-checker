@@ -27,6 +27,13 @@ test('teacher reviews a Speaking result and sends it', async ({ page }) => {
   await expect(page.getByTestId('runtime')).toContainText(
     'Chạy tự động hôm nay: khoảng 23/90 phút',
   );
+  // How far the AI band is from the teacher's
+  const acc = page.getByTestId('ai-accuracy');
+  await expect(acc).toContainText(
+    'Speaking · 60 ngày (24 bài): AI chấm cao hơn thầy trung bình 0.3 band',
+  );
+  await expect(acc).toContainText('79% lệch không quá 0.5 band');
+  await expect(acc).toContainText('Không tính 2 bài hệ thống tự duyệt');
   await page.getByRole('link', { name: /Speaking chờ duyệt/ }).click();
   await expect(page.getByRole('heading', { name: 'Bài nộp' })).toBeVisible();
   const first = page.locator('.cl-sub').first();

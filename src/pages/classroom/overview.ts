@@ -5,7 +5,8 @@ import { type Child, h, replace } from '../../dom';
 import { async, busy, empty, errorBox, link, notice } from '../../ui/components';
 import { newClassesSection, refreshClassesButton } from './newClasses';
 import type { QueueItem, QueueResponse } from '../admin/types';
-import type { AiStatus, Health, Overview, OverviewAssignment, TodoItem } from './types';
+import type { SourceCalibration } from '../../../shared/stats';
+import type { AiAccuracy, AiStatus, Health, Overview, OverviewAssignment, TodoItem } from './types';
 import { dueText, externalLink, pageHeader, progress, statTile, viDateTime } from './ui';
 
 /** A timed assignment created on the Writing site (Công cụ Writing › Assignments). */
@@ -23,13 +24,14 @@ export interface WebAssignment {
 }
 
 async function load() {
-  const [ov, queue, web] = await Promise.all([
+  const [ov, queue, web, cal] = await Promise.all([
     classroom<Overview>('overview'),
     api<QueueResponse>('admin.queue', {}).catch(() => null),
     api<WebAssignment[]>('admin.assignments.list').catch(() => [] as WebAssignment[]),
+    api<{ sources: SourceCalibration[] }>('admin.calibration', {}).catch(() => null),
   ]);
   const waiting = queue ? queue.items.filter((x) => !x.scoredAt) : null;
-  return { ov, writing: waiting, aiStuck: queue?.aiStuck ?? null, web };
+  return { ov, writing: waiting, aiStuck: queue?.aiStuck ?? null, web, writingCal: geminiWriting(cal) };
 }
 
 const WEB_TASK: Record<string, string> = {
@@ -230,8 +232,97 @@ export function healthCard(
   );
 }
 
+/** Gemini's row of the Writing site's calibration (the AI that drafts every score), if it has results. */
+export function geminiWriting(cal: { sources: SourceCalibration[] } | null): SourceCalibration | null {
+  const rows = (cal?.sources ?? []).filter((s) => s.samples > 0);
+  return rows.find((s) => /gemini/i.test(s.name)) ?? rows.sort((a, b) => b.samples - a.samples)[0] ?? null;
+}
+
+const band1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+
+/** One line: how far the AI is from the teacher on average, in plain words. */
+export function biasText(bias: number | null): string {
+  if (bias === null) return '';
+  if (Math.abs(bias) < 0.1) return 'AI chấm gần như bằng thầy';
+  return `AI chấm ${bias > 0 ? 'cao' : 'thấp'} hơn thầy trung bình ${band1(Math.abs(bias))} band`;
+}
+
+/** Advice from the numbers: can the AI band be trusted as it is? */
+export function trustText(bias: number | null, within: number | null, n: number): string {
+  if (n < 10 || bias === null || within === null) return 'Cần ít nhất 10 bài thầy đã duyệt để đánh giá.';
+  if (Math.abs(bias) < 0.25 && within >= 85)
+    return 'AI chấm sát: thầy có thể duyệt nhanh những bài band AI gần band thường ngày của học sinh.';
+  if (Math.abs(bias) >= 0.5)
+    return `AI lệch rõ: nên xem kỹ band trước khi gửi (thường phải ${bias > 0 ? 'hạ' : 'nâng'} khoảng ${band1(Math.abs(bias))}).`;
+  return 'AI khá sát nhưng còn lệch: tiếp tục xem band trước khi gửi.';
+}
+
+/** "Độ lệch AI so với thầy": Speaking from the Classroom system, Writing from the Writing site. */
+export function accuracyBlock(acc: AiAccuracy | null | undefined, writing: SourceCalibration | null): HTMLElement | null {
+  const sp = acc?.speaking;
+  if (!sp && !writing) return null;
+  const line = (label: string, n: number, bias: number | null, within: number | null, extra = '') =>
+    h(
+      'li',
+      null,
+      h('b', null, label),
+      n
+        ? ` (${n} bài): ${biasText(bias)}${within === null ? '' : ` · ${within}% lệch không quá 0.5 band`}${extra}.`
+        : ': chưa có bài nào thầy đã duyệt.',
+      n ? h('br') : null,
+      n ? h('small', { class: 'cl-muted' }, trustText(bias, within, n)) : null,
+    );
+  return h(
+    'div',
+    { class: 'cl-accuracy', 'data-testid': 'ai-accuracy' },
+    h('h3', null, 'Độ lệch AI so với band thầy chốt'),
+    h(
+      'ul',
+      { class: 'cl-health-list' },
+      sp
+        ? line(
+            `Speaking · ${acc!.days} ngày`,
+            sp.n,
+            sp.bias,
+            sp.within,
+            sp.n ? ` · thầy sửa ${sp.higher + sp.lower} bài (hạ ${sp.higher}, nâng ${sp.lower})` : '',
+          )
+        : null,
+      writing
+        ? line(
+            'Writing (web)',
+            writing.counts.overall || writing.samples,
+            writing.bias.overall,
+            writing.within.overall === null ? null : Math.round(writing.within.overall * 100),
+          )
+        : null,
+    ),
+    sp && sp.gaps.length
+      ? h(
+          'details',
+          null,
+          h('summary', null, `Bài Speaking lệch từ 1 band (${sp.gaps.length})`),
+          h(
+            'ul',
+            { class: 'cl-health-list' },
+            ...sp.gaps.map((g) =>
+              h('li', null, h('b', null, g.student), ` · ${g.title} · AI ${band1(g.ai)} → thầy ${band1(g.final)} · ${g.at}`),
+            ),
+          ),
+        )
+      : null,
+    sp && sp.auto
+      ? h('p', { class: 'cl-muted' }, `Không tính ${sp.auto} bài hệ thống tự duyệt (thầy chưa xem).`)
+      : null,
+    writing ? link('/admin/calibration', 'Chi tiết độ lệch Writing') : null,
+  );
+}
+
 /** "Tình trạng AI": lượt gọi Gemini hôm nay, sự cố gần nhất, bài đang chờ chấm (chờ quá 24 giờ tô đỏ). */
-export function aiCard(ai: AiStatus | undefined): HTMLElement | null {
+export function aiCard(
+  ai: AiStatus | undefined,
+  writingCal: SourceCalibration | null = null,
+): HTMLElement | null {
   if (!ai) return null;
   const problemRecent =
     ai.lastProblem && Date.now() - Date.parse(ai.lastProblem.at) < 24 * 3600e3 ? ai.lastProblem : null;
@@ -277,6 +368,7 @@ export function aiCard(ai: AiStatus | undefined): HTMLElement | null {
         )
       : null,
     ai.waiting ? link('/lop/bai-nop?view=all', 'Xem bài nộp') : null,
+    accuracyBlock(ai.accuracy, writingCal),
   );
 }
 
@@ -286,8 +378,8 @@ export function overviewPage(): Node {
     { class: 'page cl-page' },
     async(
       load,
-      ({ ov, writing, aiStuck, web }, reload) =>
-        overviewContent(ov, writing, reload, aiStuck, web),
+      ({ ov, writing, aiStuck, web, writingCal }, reload) =>
+        overviewContent(ov, writing, reload, aiStuck, web, writingCal),
       'Đang tải dữ liệu lớp học…',
     ),
   );
@@ -366,6 +458,7 @@ function overviewContent(
   reload: () => void,
   aiStuck: QueueResponse['aiStuck'] | null = null,
   web: WebAssignment[] = [],
+  writingCal: SourceCalibration | null = null,
 ): Child[] {
   const writingQueue = writing ? writing.length : null;
   const today = new Date().toLocaleDateString('vi-VN', {
@@ -478,7 +571,7 @@ function overviewContent(
         'aside',
         null,
         healthCard(ov.health, ov.runtime),
-        aiCard(ov.ai),
+        aiCard(ov.ai, writingCal),
         h('h2', null, 'Lớp của bạn'),
         refreshClassesButton(reload),
         h(

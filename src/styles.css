@@ -2554,6 +2554,15 @@ a.cl-stat:hover {
 .cl-ai-draft {
   margin: 8px 0 12px;
 }
+.cl-accuracy {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.cl-accuracy h3 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
 .cl-download {
   align-items: center;
   flex-wrap: wrap;

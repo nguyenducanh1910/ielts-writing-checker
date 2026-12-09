@@ -370,3 +370,19 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
   - **Word (để chỉnh sửa)**: file Word từ bản Google Doc nhận xét (bản gọn để duyệt).
 - Tên file không dấu, ví dụ `Nhan xet L29 LS - Speaking - Nguyen Minh Huong.pdf`.
 - Nhận xét tóm tắt thầy sửa ở trang Bài nộp giờ cũng thay đoạn tóm tắt trong phiếu PDF Speaking.
+
+## 26. Độ lệch AI so với thầy, báo HS bài thiếu phần (2026-12-09.8)
+
+**Độ lệch AI** (trang Tổng quan → khung *Tình trạng AI* → *Độ lệch AI so với band thầy chốt*):
+- Speaking (60 ngày gần nhất): mỗi lần thầy duyệt gửi một bài, hệ thống so band AI chấm với band thầy gửi đi. Hiện AI chấm cao hay thấp hơn thầy trung bình bao nhiêu, bao nhiêu % bài lệch không quá 0.5 band, thầy đã sửa band bao nhiêu bài, và danh sách bài lệch từ 1 band.
+- Bài hệ thống **tự duyệt** (thầy chưa xem) không được tính, và cũng không dùng làm bài mẫu cho AI nữa (cột mới *Tự duyệt* trong sheet *Mẫu Speaking*).
+- Writing: lấy từ web Writing (trang *Chi tiết độ lệch Writing*).
+- Có kèm lời khuyên: AI sát thì có thể duyệt nhanh, AI lệch rõ thì nên xem kỹ band.
+
+**Báo HS ngay khi bài thiếu phần** (Cấu hình → *Báo HS ngay khi bài thiếu phần*, mặc định bật). Học sinh nhận một email (mỗi lần nộp một email, gộp mọi phần thiếu) khi:
+- bài Writing thiếu Task (VD full test chỉ có Task 1), file trống, hoặc bấm Nộp mà chưa đính kèm file;
+- bài Speaking bấm Nộp mà chưa có file ghi âm;
+- bài Reading/Listening bấm Nộp trên Classroom nhưng 30 phút sau vẫn chưa có bài trên Form (chưa bấm Gửi hoặc dùng tài khoản Google khác);
+- đã làm Form nhưng chưa bấm Nộp trên Classroom (phát hiện ở lượt chạy mỗi giờ).
+
+Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email hôm nay còn dưới 30 (để dành cho email kết quả và nhắc nhở). Nhật ký ghi "báo N HS bài thiếu phần".
