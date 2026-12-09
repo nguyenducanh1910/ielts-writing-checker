@@ -106,6 +106,42 @@ function aiDraft(sub: Submission): HTMLElement {
   return box;
 }
 
+/** Tải phiếu nhận xét về máy (PDF: đúng bản học sinh nhận; Word: bản để chỉnh). */
+function downloadButtons(sub: Submission): HTMLElement {
+  const make = (format: 'pdf' | 'docx', label: string) => {
+    const b = h('button', { type: 'button', class: 'btn btn-small', 'data-testid': 'download-' + format }, label);
+    b.addEventListener(
+      'click',
+      () =>
+        void busy(b, 'Đang tạo file…', async () => {
+          try {
+            const r = await classroom<{ name: string; mime: string; data: string }>(
+              'submissions.download',
+              { id: sub.id, format },
+            );
+            const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
+            const url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+            const a = h('a', { href: url, download: r.name });
+            document.body.append(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+          } catch (err) {
+            toast(err instanceof Error ? err.message : 'Lỗi', 'error');
+          }
+        }),
+    );
+    return b;
+  };
+  return h(
+    'div',
+    { class: 'actions cl-download' },
+    h('span', { class: 'cl-muted' }, 'Tải phiếu nhận xét:'),
+    make('pdf', 'PDF (bản học sinh nhận)'),
+    make('docx', 'Word (để chỉnh sửa)'),
+  );
+}
+
 function detail(sub: Submission, onChange: (s: Submission) => void): HTMLElement {
   const panel = h('div', { class: 'cl-detail' });
   const editable = !sub.sentAt && ['review', 'approved', 'graded'].includes(sub.gradeKind);
@@ -171,6 +207,7 @@ function detail(sub: Submission, onChange: (s: Submission) => void): HTMLElement
       ? h('p', null, externalLink(sub.feedbackFile, 'Mở file nhận xét chi tiết (AI) ↗'))
       : '',
     isAI && /^https:\/\/docs\.google\.com\//.test(sub.feedbackFile) ? aiDraft(sub) : '',
+    isAI && /^https:\/\/docs\.google\.com\//.test(sub.feedbackFile) ? downloadButtons(sub) : '',
   );
 
   const actions = h('div', { class: 'actions' });

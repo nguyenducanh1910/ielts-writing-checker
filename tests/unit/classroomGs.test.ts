@@ -1181,6 +1181,26 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(report).toContain('Bản đồ điểm từng câu');
     expect(report).toContain('Tỉ lệ phát âm sai');
     expect(mail.text).toContain('Độ đa dạng và chính xác ngữ pháp: 5.0');
+    // The summary the teacher edited goes into the PDF
+    r[S['Nhận xét tóm tắt']] = 'Thầy sửa: em cần giữ âm cuối.';
+    expect(gs.speakingMail_(r, { teacherName: 'T' }).pdf.html).toContain(
+      'Thầy sửa: em cần giữ âm cuối.',
+    );
+    // Download before sending: PDF = the designed report the student receives
+    gs.pFindSub_ = () => ({ r });
+    gs.getConfig_ = () => ({ teacherName: 'T' });
+    gs.Utilities.base64Encode = (b: string) => 'B64:' + b.length;
+    const pdfMail = gs.speakingMail_(r, { teacherName: 'T' }).pdf;
+    pdfMail.getBytes = () => 'abc';
+    const realMail = gs.speakingMail_;
+    gs.speakingMail_ = () => ({ pdf: pdfMail });
+    const dl = gs.portalFeedbackDownload_({ id: 'sub1', format: 'pdf' });
+    expect(dl).toEqual({
+      name: 'Nhan xet L29 LS - Speaking - Nguyen Minh Huong.pdf',
+      mime: 'application/pdf',
+      data: 'B64:3',
+    });
+    gs.speakingMail_ = realMail;
     // No saved data (old-style result): the old email is used
     r[S['Submission ID']] = 'other';
     expect(gs.speakingMail_(r, { teacherName: 'T' })).toBeNull();

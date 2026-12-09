@@ -362,3 +362,11 @@ Lưu ý: với khoá miễn phí, Google có thể dùng nội dung gửi lên �
 - Học sinh nhận email mới (band, 4 tiêu chí kèm thanh điểm, "Nên luyện trước", 3 việc ưu tiên, một câu "Cải thiện câu này") và phiếu PDF: điểm từng tiêu chí thành phần, bản đồ điểm từng câu, bài nói chữa trực tiếp từng câu, cải thiện câu, lỗi lặp lại, từ vựng, phát âm, bài luyện 15 phút.
 - File Google Doc "nhận xét" là bản gọn để thầy xem khi duyệt; phiếu PDF dựng lúc gửi, dùng band thầy duyệt.
 - Xem thử bố cục: trong trình chỉnh sửa Apps Script chạy hàm `xemThuPhieuSpeaking` — file "Xem thu phieu Speaking.pdf" xuất hiện trong thư mục nhận xét.
+
+## 25. Tải phiếu nhận xét trước khi gửi (2026-12-09.6)
+
+- Trang **Bài nộp** → mở một bài Speaking (hoặc Writing chấm trong Lớp học) → dòng **Tải phiếu nhận xét**:
+  - **PDF (bản học sinh nhận)**: với Speaking chấm theo kiểu mới là đúng phiếu thiết kế sẽ đính kèm email, dùng band và nhận xét tóm tắt thầy đang để (bấm **Lưu** trước nếu vừa sửa). Bài kiểu cũ: bản PDF của file nhận xét Google Doc.
+  - **Word (để chỉnh sửa)**: file Word từ bản Google Doc nhận xét (bản gọn để duyệt).
+- Tên file không dấu, ví dụ `Nhan xet L29 LS - Speaking - Nguyen Minh Huong.pdf`.
+- Nhận xét tóm tắt thầy sửa ở trang Bài nộp giờ cũng thay đoạn tóm tắt trong phiếu PDF Speaking.

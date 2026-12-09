@@ -126,6 +126,17 @@ test('teacher approves several Speaking results at once', async ({ page }) => {
   await first.locator('.cl-sub-head').click();
   await first.getByText(/Xem bản nháp chi tiết của AI/).click();
   await expect(first.getByText(/Your response \(transcript\)/)).toBeVisible();
+  // The feedback form downloads as PDF or Word before sending.
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    first.getByTestId('download-pdf').click(),
+  ]);
+  expect(pdf.suggestedFilename()).toMatch(/^Nhan xet .+\.pdf$/);
+  const [docx] = await Promise.all([
+    page.waitForEvent('download'),
+    first.getByTestId('download-docx').click(),
+  ]);
+  expect(docx.suggestedFilename()).toMatch(/\.docx$/);
 });
 
 test('teacher grades one assignment now from the submissions page', async ({ page }) => {

@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-09.5';
+const CLASSROOM_VERSION = '2026-12-09.6';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2276,7 +2276,7 @@ function speakingReportHtmlInner_(d, m) {
     srHero_(m, false) +
     '<div style="padding:14px 10px 0">' + srCritCards_(d, ov, false, 110) + '</div>' +
     '<div style="padding:10px 16px 0">' + srFocus_(d) + '</div>' +
-    '<div style="padding:0 16px">' + (d.summary ? '<div style="font-size:13px;line-height:1.6;margin-top:14px">' + esc_(d.summary) + '</div>' : '') +
+    '<div style="padding:0 16px">' + (d.summary ? '<div style="font-size:13px;line-height:1.6;margin-top:14px;white-space:pre-line">' + esc_(d.summary) + '</div>' : '') +
     srH2_('Điểm từng tiêu chí thành phần', 'Thang 4–9 · <span style="color:' + SR_.amb + '">■</span> nên luyện · <span style="color:' + SR_.p + '">■</span> đạt · <span style="color:' + SR_.ok + '">■</span> điểm mạnh') + subs +
     ((d.priorities || []).length ? srH2_('3 việc ưu tiên' + (ov ? ' để lên band ' + Math.min(9, ov + 0.5).toFixed(1) : '')) + srQuests_(d) : '') +
     (ans.length ? srH2_('Bản đồ điểm từng câu', 'Ô vàng: câu cần luyện lại · ô xanh lá: câu làm tốt') + heat : '') +
@@ -2320,6 +2320,8 @@ function speakingMeta_(r, band) {
 function speakingMail_(r, cfg) {
   const d = loadSpeakingData_(r);
   if (!d) return null;
+  const edited = String(r[S['Nhận xét tóm tắt']] || '').trim();
+  if (edited) d.summary = edited; // nhận xét tóm tắt thầy sửa ở trang Bài nộp
   const teacher = cfg.teacherName || 'Thầy/cô';
   const band = r[S['Band']] !== '' && r[S['Band']] !== null ? r[S['Band']] : d.overall;
   const m = speakingMeta_(r, band);
@@ -7145,6 +7147,7 @@ const PORTAL_TEACHER = {
   'submissions.regrade': p => portalLocked_(() => portalRegrade_(p)),
   'submissions.files': p => portalFiles_(p),
   'submissions.feedback': p => portalFeedbackText_(p),
+  'submissions.download': p => portalFeedbackDownload_(p),
   'submissions.approveMany': p => portalLocked_(() => portalApproveMany_(p)),
   'submissions.sendApproved': () => portalLocked_(() => ({ message: sendApprovedFeedback_() || 'Không có nhận xét nào chờ gửi.' })),
   'assign.options': () => portalAssignOptions_(),
@@ -7455,6 +7458,35 @@ function portalFeedbackText_(p) {
   try { text = DocumentApp.openById(id).getBody().getText(); } catch (e) { throw new PortalError('bad_request', 'Không mở được file nhận xét (có thể đã bị xoá).'); }
   return { text: String(text).replace(/\n{3,}/g, '\n\n').slice(0, 30000) };
 }
+
+/** Tải phiếu nhận xét về máy trước khi gửi: pdf = đúng phiếu học sinh nhận (Speaking chi tiết: phiếu thiết kế, có band
+ *  và nhận xét tóm tắt thầy đã sửa); docx = file Word từ bản Google Doc để thầy chỉnh tiếp. */
+function portalFeedbackDownload_(p) {
+  const { r } = pFindSub_(p.id);
+  const fmt = p.format === 'docx' ? 'docx' : 'pdf';
+  const base = safeFileName_('Nhan xet ' + String(r[S['Bài tập']]).trim() + ' - ' + String(r[S['Kỹ năng']]) + ' - ' + String(r[S['Học sinh']]));
+  let blob = null;
+  if (fmt === 'pdf' && String(r[S['Kỹ năng']]) === 'Speaking') {
+    const mail = speakingMail_(r, getConfig_());
+    if (mail && mail.pdf) blob = mail.pdf;
+  }
+  if (!blob) {
+    const id = (pStr_(r[S['File nhận xét']]).match(/\/d\/([\w-]{10,})/) || [])[1];
+    if (!id) throw new PortalError('not_found', 'Bài này chưa có file nhận xét.');
+    if (fmt === 'pdf') {
+      try { blob = DriveApp.getFileById(id).getAs(MimeType.PDF); } catch (e) { throw new PortalError('bad_request', 'Không mở được file nhận xét (có thể đã bị xoá).'); }
+    } else {
+      const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=' + encodeURIComponent(DOCX_MIME), {
+        muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      });
+      if (res.getResponseCode() !== 200) throw new PortalError('bad_request', 'Không tạo được file Word (' + res.getResponseCode() + '). Thử tải PDF.');
+      blob = res.getBlob();
+    }
+  }
+  return { name: base + '.' + fmt, mime: fmt === 'pdf' ? MimeType.PDF : DOCX_MIME, data: Utilities.base64Encode(blob.getBytes()) };
+}
+// Tên file không dấu: một số trình duyệt bỏ tên có dấu khi tải và đặt thành "download".
+function safeFileName_(s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); }
 
 /** Duyệt nhiều bài "chờ duyệt" một lần; sendNow: gửi email ngay. */
 function portalApproveMany_(p) {

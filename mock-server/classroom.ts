@@ -591,6 +591,23 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         text: `NHẬN XÉT SPEAKING – ${s.student}\nOverall band: ${s.band}\n\nFC 6.0 · LR 5.5 · GRA 5.5 · P 6.0\n\nYour response (transcript)\nI usually recycle plastic bottles at home…`,
       };
     },
+    'submissions.download': (p) => {
+      const s = findSub(p.id);
+      if (!/^https:\/\/docs/.test(s.feedbackFile))
+        fail('not_found', 'Bài này chưa có file nhận xét.');
+      const docx = p.format === 'docx';
+      return {
+        name: `Nhan xet ${s.title} - ${s.skill} - ${s.student}.${docx ? 'docx' : 'pdf'}`
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/đ/g, 'd')
+          .replace(/Đ/g, 'D'),
+        mime: docx
+          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : 'application/pdf',
+        data: Buffer.from(docx ? 'PK fake docx' : '%PDF-1.4 fake').toString('base64'),
+      };
+    },
     'submissions.approveMany': (p) => {
       const ids = Array.isArray(p.ids) ? p.ids.map(String) : [];
       if (!ids.length) fail('bad_request', 'Chưa chọn bài nào.');
