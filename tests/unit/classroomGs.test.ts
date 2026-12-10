@@ -2997,4 +2997,60 @@ describe('class system code (classroom/Code.gs)', () => {
     ];
     expect(gs.teacherSpeakingFor_(['L29'], now).map((q: any) => q.id)).toEqual(['a', 'b']);
   });
+
+  it('shows every teacher question (Part order) plus the 3 weekly forecast questions', () => {
+    const gs = load({
+      PropertiesService: memoryProps({}).service,
+      CacheService: { getScriptCache: () => ({ get: () => null, put: () => undefined }) },
+      Utilities: {
+        formatDate: () => '2026-51',
+        computeDigest: (_a: unknown, str: string) => [...str].map((c) => c.charCodeAt(0)),
+        DigestAlgorithm: { MD5: 'md5' },
+      },
+    });
+    gs.studentProgress_ = () => ({
+      matched: true,
+      name: 'An',
+      errors: [],
+      bySkill: {},
+      review: [],
+    });
+    gs.readTable_ = () => ({ rows: [] });
+    gs.dictationList_ = () => [];
+    gs.forecastQuestions_ = () => ({
+      p1: [{ topic: 'Home', q: 'F1?' }],
+      p2: [{ topic: 'Trip', q: 'F2' }],
+      p3: [{ topic: 'Travel', q: 'F3?' }],
+    });
+    const mine = [
+      ...Array.from({ length: 5 }, (_, i) => ({
+        part: 'Part 1',
+        question: `P1-${i}?`,
+        source: 'Bài L29',
+      })),
+      { part: 'Part 3', question: 'P3-0?', source: 'Bài L29' },
+      { part: 'Part 2', question: 'Describe…', source: 'Bài L29' },
+      ...Array.from({ length: 3 }, (_, i) => ({
+        part: 'Part 3',
+        question: `P3-${i + 1}?`,
+        source: 'Bài L29',
+      })),
+    ];
+    gs.teacherSpeakingFor_ = () => mine;
+    const sp = gs.practicePlan_('a@x').speaking;
+    expect(sp).toHaveLength(13);
+    expect(sp.slice(0, 10).map((x: any) => x.question)).toEqual([
+      'P1-0?',
+      'P1-1?',
+      'P1-2?',
+      'P1-3?',
+      'P1-4?',
+      'Describe…',
+      'P3-0?',
+      'P3-1?',
+      'P3-2?',
+      'P3-3?',
+    ]);
+    expect(sp.slice(10).map((x: any) => x.question)).toEqual(['F1?', 'F2', 'F3?']);
+  });
 });

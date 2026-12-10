@@ -416,5 +416,5 @@ Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email
 
 - **Giao bài Speaking:** ô "Bài có Speaking: cho học sinh luyện trước…" (bật sẵn). Câu hỏi trong file đề Speaking được tách ra (câu có dấu "?", thẻ Part 2 "Describe… You should say…") và hiện trong phòng luyện nói của lớp đó tới hạn nộp. Học sinh vẫn nộp bài chính trên Classroom như cũ.
 - **Mục "Đề luyện nói"** cuối trang Giao bài: chọn lớp (hoặc tất cả), Part, khoảng ngày, gõ câu hỏi (Part 1/3: mỗi dòng 1 câu; Part 2: cả ô là 1 đề). Danh sách bên dưới có nút Xoá. Dữ liệu ở sheet "Đề luyện nói".
-- Học sinh thấy câu thầy ra trước (ghi "Đề thầy ra"), tối đa 6 câu, sau đó mới tới câu forecast.
+- Học sinh thấy đủ câu thầy ra trước (ghi "Đề thầy ra", xếp Part 1 → 2 → 3, tối đa 20 câu), sau đó thêm 3 câu forecast (mỗi Part 1 câu, đổi mỗi tuần). Sửa `2026-12-11.1` (trước giới hạn 6 câu, cắt mất Part 3).
 - Hệ thống đếm mức dùng từng tính năng mới mỗi tháng (lượt mở Luyện thêm, lượt luyện nói, chép chính tả, thẻ từ vựng, hội đồng chấm, sao chép vinh danh…) để đề xuất bỏ phần ít dùng.

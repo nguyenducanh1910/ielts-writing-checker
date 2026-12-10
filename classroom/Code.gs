@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-10.4';
+const CLASSROOM_VERSION = '2026-12-11.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -8529,11 +8529,13 @@ function practicePlan_(email) {
   const myClasses = {};
   readTable_(SH.SUB, SUB_HEADERS).rows.forEach(r => { if (String(r[S['Email']]).trim().toLowerCase() === email) myClasses[pStr_(r[S['Lớp']])] = true; });
   const own = teacherSpeakingFor_(Object.keys(myClasses), now).slice(-SPQ_MAX_PER_STUDENT)
-    .map(q => ({ part: q.part, topic: q.source === 'Thầy tự ra đề' ? 'Đề thầy ra' : q.source, question: q.question, teacher: true }));
+    .map((q, i) => ({ part: q.part, topic: q.source === 'Thầy tự ra đề' ? 'Đề thầy ra' : q.source, question: q.question, teacher: true, i }))
+    .sort((a, b) => a.part.localeCompare(b.part) || a.i - b.i) // Part 1 → 2 → 3, giữ thứ tự thầy ra
+    .map(q => { delete q.i; return q; });
   const forecast = [['Part 1', fc.p1], ['Part 2', fc.p2], ['Part 3', fc.p3]]
     .map((x, i) => { const q = pick(x[1], 'sp' + i); return q ? { part: x[0], topic: q.topic, question: q.q } : null; })
     .filter(Boolean);
-  const speaking = own.concat(own.length >= 3 ? forecast.slice(0, 1) : forecast);
+  const speaking = own.concat(forecast); // đủ câu thầy ra (tối đa 20) + 3 câu forecast
   // Chép chính tả: 2 đoạn chưa làm
   const doneDict = JSON.parse(PropertiesService.getScriptProperties().getProperty('DICT_' + email) || '{}');
   const dict = dictationList_().filter(d => !doneDict[d.id]);
@@ -8682,7 +8684,7 @@ function postWeeklyPractice_(cfg) {
 // hiện tới hạn nộp; (2) thầy tự ra đề ở mục "Đề luyện nói" trang Giao bài. HS thấy câu của thầy trước forecast.
 const SPQ_SHEET = 'Đề luyện nói';
 const SPQ_HEADERS = ['Mã', 'Lớp', 'Part', 'Câu hỏi', 'Từ ngày', 'Đến ngày', 'Nguồn', 'CourseWork ID', 'Tạo lúc'];
-const SPQ_MAX_PER_STUDENT = 6;
+const SPQ_MAX_PER_STUDENT = 20;
 
 function spqSheet_() {
   const ss = SpreadsheetApp.getActive();
