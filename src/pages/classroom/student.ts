@@ -134,6 +134,7 @@ export function studentClassroomPage(): Node {
             `Lớp học của em`,
             `${d.name} · ${(d.classes ?? []).join(', ')}`,
             link('/lop-cua-em/tien-bo', 'Tiến bộ & ôn câu sai', { class: 'btn' }),
+            link('/lop-cua-em/luyen-them', 'Luyện thêm của em', { class: 'btn btn-primary' }),
           ),
           h(
             'div',

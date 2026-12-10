@@ -2850,4 +2850,118 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.councilLine_(c)).toContain('thầy nên xem');
     expect(gs.speakingCouncil_(res, audio, [], { council: false })).toBeNull();
   });
+
+  it("builds each student's weekly practice: wrong R/L questions, forecast Speaking, dictation", () => {
+    const props = memoryProps({ 'DICT_a@x': JSON.stringify({ d1: 80 }) });
+    const cache: Record<string, string> = {};
+    const gs = load({
+      PropertiesService: props.service,
+      CacheService: {
+        getScriptCache: () => ({
+          get: (k: string) => cache[k] ?? null,
+          put: (k: string, v: string) => (cache[k] = v),
+        }),
+      },
+      Utilities: {
+        formatDate: () => '2026-51',
+        computeDigest: (_a: unknown, str: string) => [...str].map((c) => c.charCodeAt(0)),
+        DigestAlgorithm: { MD5: 'md5' },
+      },
+    });
+    gs.studentProgress_ = () => ({
+      matched: true,
+      name: 'An',
+      errors: [{ label: 'Paraphrase', count: 3 }],
+      bySkill: { Reading: { average: 5 }, Listening: { average: 6 } },
+      review: [
+        {
+          title: 'L28',
+          skill: 'Reading',
+          q: 3,
+          given: 'TRUE',
+          key: 'NOT GIVEN',
+          err: 'Khác',
+          explanation: 'Câu hỏi: The author agrees.\nGiải thích: ...',
+        },
+        {
+          title: 'L28',
+          skill: 'Reading',
+          q: 5,
+          given: 'A',
+          key: 'C',
+          err: 'Paraphrase',
+          explanation: 'Câu hỏi: Which shop?\nBẫy: ...',
+        },
+      ],
+    });
+    gs.forecastQuestions_ = () => ({
+      p1: [{ topic: 'Hometown', q: 'Where is your hometown?' }],
+      p2: [{ topic: 'A trip', q: 'where / when / why' }],
+      p3: [],
+    });
+    gs.dictationList_ = () => [
+      { id: 'd1', topic: 'x', band: '5', words: 30 },
+      { id: 'd2', topic: 'y', band: '5', words: 25 },
+    ];
+    const plan = gs.practicePlan_('a@x');
+    expect(plan.weakest).toBe('Reading');
+    expect(plan.redo.map((x: any) => x.q)).toEqual([5, 3]); // most frequent error first
+    expect(plan.redo[0].question).toBe('Which shop?');
+    expect(plan.redo[0].explanation).not.toContain('Câu hỏi');
+    expect(plan.speaking.map((x: any) => x.part)).toEqual(['Part 1', 'Part 2']);
+    expect(plan.dictation.map((x: any) => x.id)).toEqual(['d2']); // d1 already done
+    expect(plan.speakingLeft).toBe(5);
+    expect(gs.isPracticeWork_({ title: 'Luyện thêm theo điểm yếu – Tuần 51' })).toBe(true);
+    expect(gs.isPracticeWork_({ title: 'L29 Reading' })).toBe(false);
+  });
+
+  it('checks dictation word by word without AI', () => {
+    const gs = load();
+    const r = gs.dictationDiff_(
+      'The museum opens at nine, on Monday.',
+      'the museum open at nine on monday',
+    );
+    expect(r.total).toBe(7);
+    expect(r.right).toBe(6);
+    expect(r.words.filter((w: any) => !w.ok).map((w: any) => w.word)).toEqual(['opens']);
+  });
+
+  it("posts one practice assignment per class on Monday and reuses last week's topic", () => {
+    const props = memoryProps({ PRACTICE_CW_c1: 'old' });
+    const created: any[] = [];
+    const gs = load({
+      PropertiesService: props.service,
+      Utilities: {
+        formatDate: (_d: Date, _tz: string, f: string) => (f === 'u' ? '1' : '2026-51'),
+      },
+      Classroom: {
+        Courses: {
+          CourseWork: {
+            get: () => ({ topicId: 'T9' }),
+            create: (body: any, id: string) => {
+              created.push([id, body]);
+              return { id: 'new-' + id };
+            },
+          },
+        },
+      },
+    });
+    gs.ensureBankSheets_ = () => undefined;
+    gs.pCourses_ = () => [
+      { id: 'c1', name: 'L29' },
+      { id: 'c2', name: 'L30' },
+    ];
+    const msg = gs.postWeeklyPractice_({ weeklyPractice: true, writingAppUrl: 'https://x/' });
+    expect(created).toHaveLength(2);
+    expect(created[0][1]).toMatchObject({
+      topicId: 'T9',
+      title: 'Luyện thêm theo điểm yếu – Tuần 51',
+    });
+    expect(created[0][1].dueDate).toBeUndefined();
+    expect(created[1][1].topicId).toBeUndefined();
+    expect(created[0][1].materials[0].link.url).toBe('https://x/#/lop-cua-em/luyen-them');
+    expect(msg).toContain('chưa có chủ đề');
+    expect(props.data.PRACTICE_CW_c2).toBe('new-c2');
+    expect(gs.postWeeklyPractice_({ weeklyPractice: true, writingAppUrl: 'https://x/' })).toBe(''); // once a week
+  });
 });

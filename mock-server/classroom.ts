@@ -990,11 +990,27 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         const action = String(body.action ?? '');
         const payload = (body.payload ?? {}) as Json;
         if (publicActions[action]) return { ok: true, data: publicActions[action](payload) };
-        if (!teacher[action] && action !== 'me.classroom' && action !== 'me.progress')
+        if (!teacher[action] && !action.startsWith('me.'))
           fail('bad_request', `Không có thao tác "${action}".`);
         const user = who(String(body.token ?? ''));
         if (action === 'me.classroom') return { ok: true, data: student(user.email) };
         if (action === 'me.progress') return { ok: true, data: progress(user.email, true) };
+        if (action === 'me.practice') return { ok: true, data: practiceMock(user.email) };
+        if (action === 'me.dictation.check')
+          return {
+            ok: true,
+            data: {
+              words: [
+                { word: 'The', ok: true },
+                { word: 'museum', ok: true },
+                { word: 'opens', ok: false },
+              ],
+              right: 2,
+              total: 3,
+              percent: 67,
+            },
+          };
+        if (action.startsWith('me.')) fail('bad_request', `Không có thao tác "${action}".`);
         if (user.role !== 'admin') fail('forbidden', 'Chỉ giáo viên được dùng mục này.');
         return { ok: true, data: teacher[action](payload) };
       } catch (err) {
@@ -1002,5 +1018,41 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         return { ok: false, error: { code: e.code ?? 'server_error', message: e.message } };
       }
     },
+  };
+}
+
+/** "Luyện thêm" of a demo student (mock). */
+function practiceMock(email: string) {
+  return {
+    matched: true,
+    email,
+    name: 'Demo An',
+    week: '2026-51',
+    weakest: 'Reading',
+    errors: [{ label: 'Paraphrase', count: 3 }],
+    redo: [
+      {
+        title: 'L28 Reading',
+        skill: 'Reading',
+        q: 5,
+        question: 'Which shop opened first?',
+        given: 'A',
+        key: 'C',
+        err: 'Paraphrase',
+        explanation:
+          'B2 – Keywords: opened first\nBẫy: đáp án A nói về năm mở rộng, không phải năm mở cửa.',
+      },
+    ],
+    speaking: [
+      { part: 'Part 1', topic: 'Hometown', question: 'Where is your hometown?' },
+      {
+        part: 'Part 2',
+        topic: 'A trip you enjoyed',
+        question: 'where you went / who with / why you enjoyed it',
+      },
+    ],
+    dictation: [{ id: 'd1', topic: 'Museum opening hours', band: '5.0', words: 3 }],
+    speakingLeft: 5,
+    speakingPerDay: 5,
   };
 }

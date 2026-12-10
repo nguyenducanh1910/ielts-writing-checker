@@ -2686,3 +2686,12 @@ a.cl-stat:hover {
 .suspicion-warn { border-left-color: #d97706; }
 .suspicion-danger { border-left-color: #b42318; }
 .suspicion ul { margin: 0.4rem 0; }
+.pr-list { padding-left: 1.2rem; }
+.pr-card { margin-bottom: 1rem; }
+.pr-card textarea { width: 100%; font: inherit; margin: 0.4rem 0; }
+.pr-card audio { display: block; margin: 0.4rem 0; max-width: 100%; }
+.pr-q { font-weight: 600; white-space: pre-line; }
+.pr-expl { white-space: pre-wrap; font: inherit; font-size: 0.9rem; color: #374151; }
+.pr-rec { color: #b42318; font-weight: 600; }
+.pr-miss { color: #b42318; text-decoration: underline; }
+.pr-result { background: #f6f8f7; padding: 0.5rem 0.75rem; border-radius: 6px; margin-top: 0.4rem; }

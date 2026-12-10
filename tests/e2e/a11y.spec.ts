@@ -50,6 +50,7 @@ test('student and admin pages have no WCAG A/AA violations', async ({ page }) =>
     '/settings',
     '/lop-cua-em',
     '/lop-cua-em/tien-bo',
+    '/lop-cua-em/luyen-them',
   ]) {
     await page.goto(`#${path}`);
     await check(page, path);

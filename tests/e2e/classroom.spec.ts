@@ -237,3 +237,17 @@ test('a new Google Classroom class is set up like the others after the teacher c
   await page.getByRole('button', { name: 'Kiểm tra lớp mới' }).click();
   await expect(page.getByText('Không có lớp mới.')).toBeVisible();
 });
+
+test('student opens this week’s own practice: redo, speaking and dictation', async ({ page }) => {
+  await page.goto(await loginLink(page, 'demo.an@example.com'));
+  await page.goto('#/lop-cua-em/luyen-them');
+  await expect(page.getByRole('heading', { name: 'Luyện thêm của em' })).toBeVisible();
+  await expect(page.getByText('Which shop opened first?')).toBeVisible();
+  await page.getByRole('button', { name: 'Xem đáp án' }).click();
+  await expect(page.getByText(/đáp án A nói về năm mở rộng/)).toBeVisible();
+  await expect(page.getByText('Hôm nay em còn 5/5 lượt chấm nói.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bắt đầu ghi âm' })).toHaveCount(2);
+  await page.getByPlaceholder('Nghe rồi gõ lại đúng từng từ…').fill('The museum open');
+  await page.getByRole('button', { name: 'Chấm', exact: true }).click();
+  await expect(page.getByText('Đúng 2/3 từ (67%)')).toBeVisible();
+});

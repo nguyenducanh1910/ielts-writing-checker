@@ -29,6 +29,7 @@ const STUDENT_NAV: Array<[string, string]> = [
     ? ([
         ['/lop-cua-em', 'Lớp học'],
         ['/lop-cua-em/tien-bo', 'Tiến bộ'],
+        ['/lop-cua-em/luyen-them', 'Luyện thêm'],
       ] as Array<[string, string]>)
     : []),
   ['/essays', 'Bài Writing'],
