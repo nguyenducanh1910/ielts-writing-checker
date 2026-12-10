@@ -572,6 +572,7 @@ function overviewContent(
         null,
         healthCard(ov.health, ov.runtime),
         aiCard(ov.ai, writingCal),
+        ov.honours === undefined ? null : honoursCard(ov.honours),
         h('h2', null, 'Lớp của bạn'),
         refreshClassesButton(reload),
         h(
@@ -619,3 +620,64 @@ function overviewContent(
     ),
   ];
 }
+
+/** Weekly honours: the teacher copies the text and posts it on the class stream. */
+export function honoursCard(honours: Overview['honours']): HTMLElement | null {
+  const classes = honours?.classes ?? [];
+  return h(
+    'section',
+    { class: 'cl-card cl-honours', dataset: { testid: 'honours' } },
+    h('h2', null, 'Vinh danh tuần này'),
+    h(
+      'p',
+      { class: 'cl-muted' },
+      `Chuỗi nộp đúng hạn từ ${HONOUR_STREAK} bài liền, hoặc band tăng từ 0,5 so với chính em 4 tuần trước. Không ghi điểm. Thầy xem, sửa nếu cần rồi dán lên Bảng tin lớp.`,
+    ),
+    classes.length
+      ? h(
+          'div',
+          null,
+          ...classes.map((c) => {
+            const area = h('textarea', { rows: 6, class: 'cl-honours-text' }) as HTMLTextAreaElement;
+            area.value = c.text;
+            const copy = h('button', { type: 'button', class: 'btn btn-small' }, 'Sao chép');
+            copy.addEventListener('click', () => {
+              void navigator.clipboard?.writeText(area.value).then(() => {
+                copy.textContent = 'Đã chép';
+                setTimeout(() => (copy.textContent = 'Sao chép'), 1500);
+              });
+            });
+            return h(
+              'details',
+              null,
+              h(
+                'summary',
+                null,
+                h('b', null, c.className),
+                ` · ${c.streak.length} chuỗi · ${c.progress.length} tiến bộ`,
+              ),
+              c.progress.length
+                ? h(
+                    'ul',
+                    { class: 'cl-muted' },
+                    ...c.progress.map((p) =>
+                      h(
+                        'li',
+                        null,
+                        `${p.name}: `,
+                        p.skills
+                          .map((g) => `${g.skill} ${g.before.toFixed(1)} → ${g.now.toFixed(1)}`)
+                          .join(', '),
+                      ),
+                    ),
+                  )
+                : null,
+              area,
+              copy,
+            );
+          }),
+        )
+      : h('p', { class: 'cl-muted' }, 'Tuần này chưa có em nào đủ mức vinh danh.'),
+  );
+}
+const HONOUR_STREAK = 4;

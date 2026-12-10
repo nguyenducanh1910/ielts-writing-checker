@@ -2704,4 +2704,114 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(res.band).toBe(5);
     expect(res.summary).toContain('Chấm từ bản chép lời');
   });
+
+  it('counts on-time streaks, progress against the student herself, and weekly honours', () => {
+    const gs = load({ Utilities: { formatDate: () => '13/12' } });
+    const S = gs.__.S;
+    const now = Date.UTC(2026, 11, 13);
+    const D = (ms: number) => vm.runInContext(`new Date(${ms})`, gs);
+    const day = 86400e3;
+    let n = 0;
+    const row = (o: {
+      due: number;
+      at?: number | null;
+      skill?: string;
+      band?: number;
+      sent?: number;
+      email?: string;
+    }) => {
+      const r = new Array(30).fill('');
+      r[S['CourseWork ID']] = 'cw' + n++;
+      r[S['Course ID']] = 'c1';
+      r[S['Lớp']] = 'L29';
+      r[S['Học sinh']] = o.email === 'b@x' ? 'Bình' : 'An';
+      r[S['Email']] = o.email ?? 'a@x';
+      r[S['Hạn nộp']] = D(now - o.due * day);
+      r[S['Nộp lúc']] = o.at === null || o.at === undefined ? '' : D(now - o.at * day);
+      r[S['Kỹ năng']] = o.skill ?? 'Reading';
+      if (o.band !== undefined) {
+        r[S['Band']] = o.band;
+        r[S['Đã gửi lúc']] = D(now - (o.sent ?? o.due) * day);
+      }
+      return r;
+    };
+    const rows = [
+      row({ due: 60, at: null }), // missed: resets
+      row({ due: 50, at: 50.5, band: 5, sent: 49 }),
+      row({ due: 45, at: 46, band: 5, sent: 40 }),
+      row({ due: 20, at: 20.1, band: 6, sent: 19 }),
+      row({ due: 10, at: 10.2, band: 6, sent: 9 }),
+      row({ due: 5, at: 6 }),
+      row({ due: -3, at: null }), // not due yet: ignored
+    ];
+    expect(gs.streakFromRows_(rows, now)).toEqual({ current: 5, best: 5, onTime: 5, total: 6 });
+    const late = [...rows, row({ due: 1, at: 0.5 })]; // handed in after the deadline
+    expect(gs.streakFromRows_(late, now).current).toBe(0);
+    expect(gs.progressFromRows_(rows, now)).toEqual([
+      { skill: 'Reading', before: 5, now: 6, change: 1 },
+    ]);
+    const honours = gs.weeklyHonours_([...rows, row({ due: 2, at: 3, email: 'b@x' })], now);
+    expect(honours).toHaveLength(1);
+    expect(honours[0].streak).toEqual([{ name: 'An', streak: 5 }]);
+    expect(honours[0].text).toContain('An: 5 bài liền');
+    expect(honours[0].text).toContain('An: Reading');
+    expect(honours[0].text).not.toMatch(/\d\.\d/); // no bands in the announcement
+  });
+
+  it('collects up to 10 vocabulary cards per student, wrong words first, for the Sunday email', () => {
+    const gs = load();
+    const S = gs.__.S;
+    const now = Date.UTC(2026, 11, 13);
+    const r = new Array(30).fill('');
+    r[S['Kỹ năng']] = 'Speaking';
+    r[S['Email']] = 'A@x';
+    r[S['Đã gửi lúc']] = vm.runInContext(`new Date(${now - 86400e3})`, gs);
+    gs.loadSpeakingData_ = () => ({
+      answers: [
+        {
+          script:
+            'I [[very like=>really like|V: không dùng very với like]] it and [[go=>went|G: thì]] there.',
+        },
+      ],
+    });
+    gs.writingConn_ = () => ({ url: 'u', secret: 's' });
+    gs.callWritingApi_ = (_c: unknown, action: string) => {
+      expect(action).toBe('portal.vocab');
+      return {
+        students: {
+          'a@x': [
+            { wrong: 'good', right: 'beneficial', note: 'x', kind: 'up' },
+            { wrong: 'make crime', right: 'commit crime', note: 'collocation', kind: 'error' },
+            { wrong: 'x', right: 'really like', kind: 'error' }, // duplicate
+            ...Array.from({ length: 12 }, (_, i) => ({
+              wrong: 'w',
+              right: 'word' + i,
+              kind: 'up',
+            })),
+          ],
+        },
+      };
+    };
+    const v = gs.weeklyVocab_([r], now)['a@x'];
+    expect(v).toHaveLength(10);
+    expect(v.slice(0, 3).map((x: any) => x.right)).toEqual([
+      'really like',
+      'commit crime',
+      'beneficial',
+    ]);
+    expect(v[0].from).toBe('Speaking');
+    const mail = gs.weeklyReviewEmail_(
+      { name: 'An', className: 'L29', errors: [] },
+      [],
+      {},
+      {
+        vocab: v,
+        streak: { current: 5, best: 5 },
+      },
+    );
+    expect(mail.subject).toBe('Ôn tập cuối tuần – 10 thẻ từ vựng');
+    expect(mail.html).toContain('commit crime');
+    expect(mail.html).toContain('5 bài liền');
+    expect(mail.text).toContain('Thẻ từ vựng tuần này');
+  });
 });

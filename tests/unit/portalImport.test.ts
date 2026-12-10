@@ -388,6 +388,56 @@ describe('status of imported essays for the class system', () => {
   });
 });
 
+describe('vocabulary for the Sunday email (thẻ từ vựng)', () => {
+  it('lists Lexical errors and upgrade phrases of results the student has received', () => {
+    const { app, admin, base } = setup();
+    const id = app.call(
+      'portal.essays.import',
+      base({ submissionId: 'cr-VOC#Writing Task 2-1' }),
+    ).essayId;
+    const body: string = app.db().byId('Essays', id)!.body;
+    const cats = app.db().all('ErrorCategories');
+    const word = body.split(/\s+/)[1]!;
+    const start = body.indexOf(word);
+    const config = app.call('config.get');
+    app.call(
+      'admin.saveScore',
+      {
+        essayId: id,
+        scores: { task: 6, coherence: 6, lexical: 6, grammar: 6 },
+        feedback: { task: 'a', coherence: 'b', lexical: 'c', grammar: 'd' },
+        generalComment: 'ok',
+        errors: [
+          {
+            categoryId: cats.find((c) => c.label === 'Word choice')!.id,
+            excerpt: word,
+            start,
+            end: start + word.length,
+            correction: 'better',
+            note: 'dùng từ',
+          },
+        ],
+        upgrade: { items: [], band: 6.5 },
+        rewrite: { required: false, dueDate: '', note: '' },
+        submit: true,
+        notifyAgain: false,
+        requestId: 'req-voc',
+        topicId: config.topics.find((t: any) => t.label === 'Transport').id,
+        essayType: 'discussion',
+      },
+      admin,
+    );
+    // Locked behind the error practice: nothing yet
+    expect(app.call('portal.vocab', { secret: SECRET, days: 7 }).students).toEqual({});
+    app.db().update('Essays', (e) => e.id === id, { practice_required: '' });
+    const res = app.call('portal.vocab', { secret: SECRET, days: 7 });
+    const list = Object.values(res.students)[0] as any[];
+    expect(list).toEqual([
+      expect.objectContaining({ wrong: word, right: 'better', kind: 'error' }),
+    ]);
+  });
+});
+
 describe('Gemini state and retry for the class system ("Chấm ngay", 03/12)', () => {
   it('reports where the AI is, retries a failed job after 20 minutes, 3 times at most', () => {
     const { app, base } = setup();

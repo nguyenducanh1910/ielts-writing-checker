@@ -7495,6 +7495,7 @@ function portalOverview_() {
     ai: aiStatus_(subs),
     todoItems: (function () { const tl = todoLists_(subs, cfg); return { manual: tl.manual.slice(0, 30), formPending: tl.formPending.slice(0, 30) }; })(),
     templates: courses.filter(c => c.penaltyLink).map(c => ({ id: c.id, name: c.name })),
+    honours: (function () { try { return honoursCached_(); } catch (e) { return null; } })(),
   };
 }
 
@@ -8013,6 +8014,58 @@ function studentProgress_(email, sentOnly) {
   };
 }
 
+// ---- Thẻ từ vựng hằng tuần (gửi chung email Chủ nhật) ----
+// Ưu tiên từ em dùng sai (Speaking: lỗi Từ vựng trong phiếu chi tiết; Writing: lỗi Lexical trên web),
+// rồi đến cụm từ nâng band của bài nâng cấp. Tối đa 10 thẻ/em/tuần, không trùng.
+const VOCAB_MAX = 10;
+const VOCAB_DAYS = 7;
+
+function weeklyVocab_(subs, now) {
+  now = now || Date.now();
+  const out = {};
+  const add = (email, it) => {
+    email = String(email || '').trim().toLowerCase();
+    const right = String(it.right || '').trim();
+    if (!email || !right || right.length > 80) return;
+    const list = out[email] = out[email] || [];
+    if (list.some(x => x.right.toLowerCase() === right.toLowerCase())) return;
+    list.push({ wrong: String(it.wrong || '').trim().slice(0, 80), right, note: String(it.note || '').trim().slice(0, 160), kind: it.kind === 'up' ? 'up' : 'error', from: it.from });
+  };
+  subs.filter(r => String(r[S['Kỹ năng']]) === 'Speaking' && r[S['Đã gửi lúc']] instanceof Date && now - r[S['Đã gửi lúc']].getTime() <= VOCAB_DAYS * 86400e3)
+    .slice(0, 80).forEach(r => {
+      const d = loadSpeakingData_(r);
+      if (!d) return;
+      d.answers.forEach(a => parseMarkedScript_(a.script).forEach(p => {
+        if (p.type === 'V') add(r[S['Email']], { wrong: p.wrong, right: p.right, note: p.note, kind: 'error', from: 'Speaking' });
+      }));
+    });
+  try {
+    const conn = writingConn_();
+    if (conn) {
+      const d = callWritingApi_(conn, 'portal.vocab', { days: VOCAB_DAYS });
+      Object.keys(d.students || {}).forEach(e => (d.students[e] || []).forEach(it => add(e, Object.assign({}, it, { from: 'Writing' }))));
+    }
+  } catch (e) { log_('Thẻ từ vựng', 'Không lấy được từ vựng Writing: ' + e.message); }
+  Object.keys(out).forEach(e => {
+    out[e] = out[e].filter(x => x.kind === 'error').concat(out[e].filter(x => x.kind === 'up')).slice(0, VOCAB_MAX);
+  });
+  return out;
+}
+
+function vocabCardsHtml_(items) {
+  if (!items || !items.length) return '';
+  let html = emH2_('Thẻ từ vựng tuần này (' + items.length + ')');
+  html += emRow_('<div style="font-family:' + EM.font + ';font-size:13px;color:' + EM.muted + '">Học thuộc cách dùng đúng; tuần sau thử dùng lại trong bài nói/bài viết.</div>', '0 28px 4px');
+  items.forEach((x, i) => {
+    const body = '<div style="font-family:' + EM.font + ';font-size:14px;color:' + EM.text + ';line-height:1.6"><b>' + (i + 1) + '. <span style="color:' + EM.success + '">' + esc_(x.right) + '</span></b>' +
+      (x.wrong ? '<br><span style="color:' + EM.muted + '">' + (x.kind === 'up' ? 'Thay cho: ' : 'Em đã viết/nói: ') + '</span><span style="color:' + (x.kind === 'up' ? EM.muted : EM.danger) + ';' + (x.kind === 'up' ? '' : 'text-decoration:line-through') + '">' + esc_(x.wrong) + '</span>' : '') +
+      (x.note ? '<br><span style="color:' + EM.muted + ';font-size:13px">' + esc_(x.note) + '</span>' : '') +
+      '<span style="color:' + EM.muted + ';font-size:12px"> · ' + esc_(x.from || '') + '</span></div>';
+    html += emRow_(emCard_(body), '6px 28px 0');
+  });
+  return html;
+}
+
 /** Chủ nhật: email mỗi HS các câu R/L làm sai trong 7 ngày qua (mỗi tuần 1 lần). */
 function sendWeeklyReview_(cfg) {
   if (!cfg.weeklyReview) return '';
@@ -8021,32 +8074,46 @@ function sendWeeklyReview_(cfg) {
   const props = PropertiesService.getScriptProperties();
   const week = Utilities.formatDate(new Date(), tz, 'YYYY-ww');
   if (props.getProperty('REVIEW_WEEK') === week) return '';
-  const emails = {};
-  readTable_(SH.SUB, SUB_HEADERS).rows.forEach(r => {
+  const now = Date.now();
+  const subs = readTable_(SH.SUB, SUB_HEADERS).rows;
+  const emails = {}, rowsBy = {}, rlWrong = {};
+  subs.forEach(r => {
+    const em = String(r[S['Email']]).trim().toLowerCase();
+    if (!em) return;
+    (rowsBy[em] = rowsBy[em] || []).push(r);
     const sentAt = r[S['Đã gửi lúc']];
-    if (sentAt instanceof Date && Date.now() - sentAt.getTime() <= 7 * 86400e3 && /^(Reading|Listening)/.test(String(r[S['Kỹ năng']])) && /Câu \d/.test(String(r[S['Nhận xét tóm tắt']])))
-      emails[String(r[S['Email']]).trim().toLowerCase()] = true;
+    if (sentAt instanceof Date && now - sentAt.getTime() <= 7 * 86400e3 && /^(Reading|Listening)/.test(String(r[S['Kỹ năng']])) && /Câu \d/.test(String(r[S['Nhận xét tóm tắt']])))
+      emails[em] = rlWrong[em] = true;
   });
+  let vocab = {};
+  try { vocab = weeklyVocab_(subs, now); } catch (e) { log_('Thẻ từ vựng', 'Lỗi: ' + e.message); }
+  Object.keys(vocab).forEach(em => { if (vocab[em].length && rowsBy[em]) emails[em] = true; });
   const list = Object.keys(emails).filter(String);
   if (!list.length) { props.setProperty('REVIEW_WEEK', week); return 'Không có HS nào cần ôn.'; }
   if (MailApp.getRemainingDailyQuota() < list.length + 10) return 'Bỏ qua email ôn tập: không đủ hạn mức gửi email hôm nay.';
-  let sent = 0;
+  let sent = 0, cards = 0;
   list.forEach(email => {
-    const pr = studentProgress_(email, true);
-    const items = (pr.review || []).filter(x => x.at && Date.now() - Date.parse(x.at) <= 8 * 86400e3);
-    if (!items.length) return;
-    const mail = weeklyReviewEmail_(pr, items, cfg);
+    const r0 = rowsBy[email][0];
+    const pr = rlWrong[email] ? studentProgress_(email, true) : { name: pStr_(r0[S['Học sinh']]), className: pStr_(r0[S['Lớp']]), review: [], errors: [] };
+    const items = (pr.review || []).filter(x => x.at && now - Date.parse(x.at) <= 8 * 86400e3);
+    const words = vocab[email] || [];
+    if (!items.length && !words.length) return;
+    const mail = weeklyReviewEmail_(pr, items, cfg, { vocab: words, streak: streakFromRows_(rowsBy[email] || [], now) });
     MailApp.sendEmail({ to: email, subject: mail.subject, body: mail.text, htmlBody: mail.html, name: cfg.teacherName || undefined });
     sent++;
+    cards += words.length;
   });
   props.setProperty('REVIEW_WEEK', week);
-  return 'Đã gửi email ôn tập cho ' + sent + ' học sinh.';
+  return 'Đã gửi email ôn tập cho ' + sent + ' học sinh' + (cards ? ' (kèm ' + cards + ' thẻ từ vựng)' : '') + '.';
 }
 
-function weeklyReviewEmail_(pr, items, cfg) {
+function weeklyReviewEmail_(pr, items, cfg, extra) {
+  extra = extra || {};
+  const words = extra.vocab || [], st = extra.streak;
   const teacher = cfg.teacherName || 'Thầy/cô';
   let body = emHeader_('Ôn tập cuối tuần', esc_(pr.name), esc_(pr.className));
-  body += emRow_('Chào <b>' + esc_(pr.name) + '</b>,<br>Đây là ' + items.length + ' câu em làm sai trong tuần này. Đọc lại giải thích và thử tự trả lời trước khi xem đáp án nhé.', '24px 28px 8px');
+  body += emRow_('Chào <b>' + esc_(pr.name) + '</b>,<br>' + (items.length ? 'Đây là ' + items.length + ' câu em làm sai trong tuần này. Đọc lại giải thích và thử tự trả lời trước khi xem đáp án nhé.' : 'Đây là các từ em nên ôn lại trong tuần này.'), '24px 28px 8px');
+  if (st && st.current >= 2) body += emRow_(emBox_('<b>Chuỗi nộp bài đúng hạn:</b> ' + st.current + ' bài liền' + (st.best > st.current ? ' (kỷ lục của em: ' + st.best + ')' : ' – kỷ lục của em!') + '. Giữ vững nhé!', 'ok'), '8px 28px 0');
   if (pr.errors && pr.errors.length) {
     body += emRow_(emBox_('<b>Lỗi em hay gặp:</b> ' + pr.errors.slice(0, 3).map(e => esc_(e.label) + ' (' + e.count + ' câu)').join(' · '), 'warn'), '8px 28px 0');
   }
@@ -8061,10 +8128,102 @@ function weeklyReviewEmail_(pr, items, cfg) {
         (expl ? '<div style="margin-top:6px;color:' + EM.muted + ';font-size:13px">' + esc_(expl).replace(/&lt;br&gt;/g, '<br>') + '</div>' : '') + '</div>'), '8px 28px 0');
     });
   });
+  body += vocabCardsHtml_(words);
   if (cfg.writingAppUrl) body += emRow_(emButton_(cfg.writingAppUrl + '#/lop-cua-em/tien-bo', 'Xem tiến bộ của em'), '18px 28px 0');
   body += emSign_(teacher, 'Cố lên nhé!');
-  const text = ['Chào ' + pr.name + ',', '', 'Các câu em làm sai trong tuần:'].concat(items.slice(0, 30).map(x => x.title + ' – ' + x.skill + ' câu ' + x.q + ': em trả lời "' + (x.given || '—') + '" → đáp án ' + x.key), ['', teacher]);
-  return { subject: 'Ôn tập cuối tuần – ' + items.length + ' câu cần xem lại', html: emShell_(body, items.length + ' câu cần xem lại tuần này', 'Email tự động từ hệ thống bài tập lớp ' + esc_(pr.className) + '.'), text: text.join('\n') };
+  const text = ['Chào ' + pr.name + ',', ''].concat(items.length ? ['Các câu em làm sai trong tuần:'] : [], items.slice(0, 30).map(x => x.title + ' – ' + x.skill + ' câu ' + x.q + ': em trả lời "' + (x.given || '—') + '" → đáp án ' + x.key),
+    words.length ? ['', 'Thẻ từ vựng tuần này:'].concat(words.map((x, i) => (i + 1) + '. ' + x.right + (x.wrong ? ' (thay cho: ' + x.wrong + ')' : '') + (x.note ? ' – ' + x.note : ''))) : [], ['', teacher]);
+  const what = [items.length ? items.length + ' câu cần xem lại' : '', words.length ? words.length + ' thẻ từ vựng' : ''].filter(String).join(' + ');
+  return { subject: 'Ôn tập cuối tuần – ' + what, html: emShell_(body, what + ' tuần này', 'Email tự động từ hệ thống bài tập lớp ' + esc_(pr.className) + '.'), text: text.join('\n') };
+}
+
+// ---- Chuỗi nộp đúng hạn & vinh danh tiến bộ ----
+// Chỉ khen chuỗi nộp đúng hạn và tiến bộ so với CHÍNH em đó (4 tuần gần đây so với 4 tuần trước),
+// không công bố điểm. Thầy xem danh sách ở Tổng quan, tự dán lên Bảng tin Classroom (không cần quyền mới).
+const HONOUR_MIN_STREAK = 4;
+const HONOUR_MIN_GAIN = 0.5;
+const PROGRESS_WINDOW_MS = 28 * 86400e3;
+const HONOUR_SKILLS = ['Reading', 'Listening', 'Writing', 'Speaking'];
+
+/** Dòng Nộp bài của một HS → chuỗi bài nộp đúng hạn liên tiếp (mỗi bài tập tính 1 lần). */
+function streakFromRows_(rows, now) {
+  const byCw = {};
+  rows.forEach(r => { const id = String(r[S['CourseWork ID']]); if (id && !byCw[id]) byCw[id] = r; });
+  const list = Object.keys(byCw).map(id => byCw[id]).filter(r => r[S['Hạn nộp']] instanceof Date)
+    .map(r => ({ due: r[S['Hạn nộp']].getTime(), at: r[S['Nộp lúc']] instanceof Date ? r[S['Nộp lúc']].getTime() : null }))
+    .filter(x => x.due < now || x.at !== null)
+    .sort((a, b) => a.due - b.due);
+  let current = 0, best = 0, onTime = 0;
+  list.forEach(x => {
+    if (x.at !== null && x.at <= x.due + 60e3) { current++; onTime++; if (current > best) best = current; }
+    else if (x.due < now) current = 0;
+  });
+  return { current, best, onTime, total: list.length };
+}
+
+/** Band trung bình 4 tuần gần đây so với 4 tuần trước đó, theo kỹ năng (cần ≥ 2 bài mỗi bên). */
+function progressFromRows_(rows, now) {
+  const out = [];
+  const avg = xs => Math.round(xs.reduce((s, p) => s + p.band, 0) / xs.length * 10) / 10;
+  HONOUR_SKILLS.forEach(sk => {
+    const pts = rows.filter(r => String(r[S['Kỹ năng']]).indexOf(sk) === 0 && r[S['Đã gửi lúc']] instanceof Date &&
+      String(r[S['Band']]).trim() !== '' && !isNaN(Number(r[S['Band']])))
+      .map(r => ({ at: r[S['Đã gửi lúc']].getTime(), band: Number(r[S['Band']]) }));
+    const recent = pts.filter(p => now - p.at <= PROGRESS_WINDOW_MS);
+    const before = pts.filter(p => now - p.at > PROGRESS_WINDOW_MS && now - p.at <= 2 * PROGRESS_WINDOW_MS);
+    if (recent.length < 2 || before.length < 2) return;
+    const a = avg(before), b = avg(recent);
+    out.push({ skill: sk, before: a, now: b, change: Math.round((b - a) * 10) / 10 });
+  });
+  return out;
+}
+
+/** Danh sách vinh danh theo lớp (mỗi HS tính trong từng lớp em học). */
+function weeklyHonours_(subs, now) {
+  now = now || Date.now();
+  const by = {};
+  subs.forEach(r => {
+    const e = String(r[S['Email']] || '').trim().toLowerCase();
+    if (e) (by[e + '|' + r[S['Course ID']]] = by[e + '|' + r[S['Course ID']]] || []).push(r);
+  });
+  const classes = {};
+  Object.keys(by).forEach(k => {
+    const rows = by[k];
+    const name = pStr_(rows[0][S['Học sinh']]), cls = pStr_(rows[0][S['Lớp']]);
+    const st = streakFromRows_(rows, now);
+    const gains = progressFromRows_(rows, now).filter(p => p.change >= HONOUR_MIN_GAIN);
+    if (st.current < HONOUR_MIN_STREAK && !gains.length) return;
+    const c = classes[cls] = classes[cls] || { className: cls, streak: [], progress: [] };
+    if (st.current >= HONOUR_MIN_STREAK) c.streak.push({ name, streak: st.current });
+    if (gains.length) c.progress.push({ name, skills: gains });
+  });
+  return Object.keys(classes).sort().map(k => {
+    const c = classes[k];
+    c.streak.sort((a, b) => b.streak - a.streak || a.name.localeCompare(b.name));
+    c.progress.sort((a, b) => a.name.localeCompare(b.name));
+    c.text = honourText_(c, now);
+    return c;
+  });
+}
+
+/** Thông báo để thầy dán lên Bảng tin: tên + chuỗi bài, kỹ năng tiến bộ; không có điểm. */
+function honourText_(c, now) {
+  const day = Utilities.formatDate(new Date(now || Date.now()), Session.getScriptTimeZone(), 'dd/MM');
+  const lines = ['Vinh danh tuần ' + day + ' – lớp ' + c.className];
+  if (c.streak.length) lines.push('', 'Nộp bài đúng hạn liên tục:', ...c.streak.map(x => '• ' + x.name + ': ' + x.streak + ' bài liền'));
+  if (c.progress.length) lines.push('', 'Tiến bộ rõ so với chính mình 4 tuần trước:', ...c.progress.map(x => '• ' + x.name + ': ' + x.skills.map(g => g.skill).join(', ')));
+  lines.push('', 'Cả lớp cố gắng giữ nhịp nhé!');
+  return lines.join('\n');
+}
+
+/** Vinh danh cho Tổng quan (tính lại tối đa 6 giờ một lần). */
+function honoursCached_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('HONOURS_V1');
+  if (hit) { try { return JSON.parse(hit); } catch (e) { /* tính lại */ } }
+  const out = { at: new Date().toISOString(), classes: weeklyHonours_(subHistory_()) };
+  try { cache.put('HONOURS_V1', JSON.stringify(out), 6 * 3600); } catch (e) { /* quá lớn: bỏ qua cache */ }
+  return out;
 }
 
 // ---- Học sinh: chỉ dữ liệu của chính mình ----
@@ -8141,6 +8300,7 @@ function portalStudent_(user) {
 
   return {
     matched: true, email, name: pStr_(subs[0][S['Học sinh']]),
+    streak: streakFromRows_(subs, now), progress: progressFromRows_(subs, now),
     classes: Object.keys(classNames).map(id => classNames[id]),
     stats: { assignments: assignments.length, pastDue: past.length, submitted: done, pending: assignments.filter(a => !a.turnedInAt && !a.overdue).length, overdue: assignments.filter(a => a.overdue).length, bands: avg },
     assignments: assignments.slice(0, 60), penalty,

@@ -31,6 +31,7 @@ export const PUBLIC_ACTIONS = new Set([
   'portal.signin',
   'portal.classes.ensure',
   'portal.health',
+  'portal.vocab',
 ]);
 
 /** Actions for any signed-in user (students and admins). */

@@ -2,7 +2,7 @@
 import { classroom } from '../../classroomApi';
 import { h } from '../../dom';
 import { async, empty, link, notice } from '../../ui/components';
-import type { StudentAssignment, StudentClassroom } from './types';
+import type { SkillProgress, StudentAssignment, StudentClassroom } from './types';
 import {
   dueText,
   externalLink,
@@ -150,8 +150,16 @@ export function studentClassroomPage(): Node {
               tone: s.overdue ? 'danger' : 'ok',
             }),
             statTile({ value: money(fine), label: 'Phạt tháng này', tone: fine ? 'danger' : 'ok' }),
+            d.streak
+              ? statTile({
+                  value: d.streak.current,
+                  label: `Bài nộp đúng hạn liên tiếp (kỷ lục ${d.streak.best})`,
+                  tone: d.streak.current >= 4 ? 'ok' : undefined,
+                })
+              : null,
             ...bandTiles,
           ),
+          progressNote(d.progress ?? []),
           h('h2', null, 'Cần làm'),
           todo.length
             ? h('ul', { class: 'cl-todo-list' }, ...todo.map(todoCard))
@@ -200,6 +208,23 @@ export function studentClassroomPage(): Node {
         ];
       },
       'Đang tải…',
+    ),
+  );
+}
+
+/** Progress against the student's own last month (only skills with enough results). */
+function progressNote(list: SkillProgress[]): HTMLElement | null {
+  if (!list.length) return null;
+  return h(
+    'p',
+    { class: 'cl-progress-note', dataset: { testid: 'my-progress' } },
+    'So với 4 tuần trước: ',
+    ...list.map((p, i) =>
+      h(
+        'span',
+        { class: p.change >= 0.5 ? 'cl-up' : p.change < 0 ? 'cl-down' : '' },
+        `${i ? ' · ' : ''}${p.skill} ${p.before.toFixed(1)} → ${p.now.toFixed(1)}`,
+      ),
     ),
   );
 }

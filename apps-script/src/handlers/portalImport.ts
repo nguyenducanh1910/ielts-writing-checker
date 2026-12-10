@@ -21,6 +21,7 @@ import { saveUploadedImage } from '../drive';
 import type { ActionDef } from '../router';
 import { SCHEMA } from '../schema';
 import { Reader } from '../validate';
+import { resultLocked, scoreView } from '../views';
 import { queueAutoDraft } from '../aiScoring';
 import { finalizeSubmission, MAX_PRACTICE_SECONDS } from './essays';
 
@@ -246,6 +247,63 @@ function ensureClass(ctx: Ctx, payload: unknown) {
  * Status, final score and result email of essays the class system sent here (by essay id), so it
  * can update its sheet without opening this app's whole database spreadsheet.
  */
+/**
+ * Words each student got wrong in Writing (Lexical Resource errors) and the AI's band-raising
+ * phrases, from results the student has already received in the last `days` days. The class
+ * system puts up to 10 of them in the Sunday email ("thẻ từ vựng").
+ */
+function vocabByStudent(ctx: Ctx, payload: unknown) {
+  const r = new Reader(payload);
+  checkSecret(ctx, r);
+  const days = r.has('days') ? Math.min(31, Math.max(1, Number(r.raw('days')) || 7)) : 7;
+  r.done();
+  const since = new Date(Date.parse(ctx.nowIso) - days * 86400e3).toISOString();
+  const lexical = new Set(
+    ctx.db.find('ErrorCategories', (c) => c.criterion === 'lexical').map((c) => c.id),
+  );
+  const labels = new Map(ctx.db.all('ErrorCategories').map((c) => [c.id, c.label]));
+  const essays = ctx.db.find(
+    'Essays',
+    (e) => e.status === 'scored' && e.scored_at >= since && !resultLocked(e),
+  );
+  const users = new Map(ctx.db.all('Users').map((u) => [u.id, u.email.toLowerCase()]));
+  const out: Record<
+    string,
+    Array<{ wrong: string; right: string; note: string; kind: string; at: string }>
+  > = {};
+  const push = (email: string | undefined, item: (typeof out)[string][number]) => {
+    if (!email) return;
+    const list = (out[email] = out[email] ?? []);
+    if (list.length < 20) list.push(item);
+  };
+  for (const e of essays) {
+    const email = users.get(e.student_id);
+    for (const x of ctx.db.find(
+      'ErrorLog',
+      (y) => y.essay_id === e.id && lexical.has(y.category_id),
+    ))
+      if (x.correction.trim() && x.correction.length <= 80)
+        push(email, {
+          wrong: x.excerpt.slice(0, 80),
+          right: x.correction.trim(),
+          note: x.note || labels.get(x.category_id) || '',
+          kind: 'error',
+          at: e.scored_at,
+        });
+    const up = scoreView(ctx, e.id)?.upgrade;
+    for (const u of up?.items ?? [])
+      if (u.improved.length <= 60)
+        push(email, {
+          wrong: e.body.slice(u.start, u.end).slice(0, 80),
+          right: u.improved,
+          note: u.note,
+          kind: 'up',
+          at: e.scored_at,
+        });
+  }
+  return { days, students: out };
+}
+
 function essaysStatus(ctx: Ctx, payload: unknown) {
   const r = new Reader(payload);
   checkSecret(ctx, r);
@@ -390,6 +448,7 @@ export const portalImportActions: Record<string, ActionDef> = {
   'portal.health': { write: false, handler: (ctx, p) => health(ctx, p) },
   'portal.essays.import': { write: true, handler: (ctx, p) => importEssay(ctx, p) },
   'portal.essays.status': { write: false, handler: (ctx, p) => essaysStatus(ctx, p) },
+  'portal.vocab': { write: false, handler: (ctx, p) => vocabByStudent(ctx, p) },
   'portal.essays.tag': { write: true, handler: (ctx, p) => tagEssays(ctx, p) },
   'portal.signin': { write: true, handler: (ctx, p) => signIn(ctx, p) },
   'portal.classes.ensure': { write: true, handler: (ctx, p) => ensureClass(ctx, p) },

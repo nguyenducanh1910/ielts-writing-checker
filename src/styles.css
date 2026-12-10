@@ -2677,3 +2677,8 @@ a.cl-stat:hover {
 .up-band { font-weight: 700; }
 .up-notes li { margin-bottom: 0.35rem; }
 .up-edit li { display: flex; gap: 0.5rem; align-items: baseline; margin-bottom: 0.35rem; }
+.cl-honours textarea { width: 100%; font: inherit; font-size: 0.9rem; margin: 0.4rem 0; }
+.cl-honours details { margin-bottom: 0.6rem; }
+.cl-progress-note { margin: 0.5rem 0 1rem; }
+.cl-up { color: #1a7f37; font-weight: 600; }
+.cl-down { color: #b42318; }
