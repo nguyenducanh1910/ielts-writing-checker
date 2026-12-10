@@ -3,12 +3,14 @@
 import { CRITERIA, criterionLabel, type Criterion, type TaskType } from '../../../shared/constants';
 import { h } from '../../dom';
 import type { ScoreView } from '../../types';
+import type { UpgradeData } from '../../../shared/upgrade';
 import { badge, notice } from '../../ui/components';
 import { essayText, highlightLegend } from '../../ui/essayText';
 import { formatBand, formatDateTime } from '../../ui/format';
 import { markdown } from '../../ui/markdown';
 import { downloadDocx, printPdf, type ReportData } from '../../ui/feedbackReport';
 import { tabs } from '../../ui/tabs';
+import { upgradeView } from '../../ui/upgradeView';
 import { scoreTable } from '../student/essayDetail';
 
 export interface ServerPreview {
@@ -49,6 +51,7 @@ export interface PreviewContent {
   wordCount?: number;
   className?: string;
   title?: string;
+  upgrade?: UpgradeData | null;
 }
 
 function reportData(p: PreviewContent, server: ServerPreview): ReportData {
@@ -68,6 +71,7 @@ function reportData(p: PreviewContent, server: ServerPreview): ReportData {
     errors: p.errors,
     rewriteNote: p.rewriteNote,
     rewriteDueAt: server.rewriteDueAt,
+    upgrade: p.upgrade ?? null,
   };
 }
 
@@ -150,6 +154,7 @@ function studentView(p: PreviewContent, server: ServerPreview): HTMLElement {
           ),
         )
       : null,
+    upgradeView(p.body, p.errors, p.upgrade, { overall: server.overall }),
   );
 }
 

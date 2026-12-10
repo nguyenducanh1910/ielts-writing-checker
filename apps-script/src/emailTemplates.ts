@@ -78,6 +78,8 @@ export interface ResultEmailData {
   resent: boolean;
   /** More than 0: no score in the email; the student unlocks it with this many tasks. */
   practiceTasks: number;
+  /** "Bài nâng cấp": the essay with errors marked next to the upgraded copy (inline-styled HTML). */
+  upgradeHtml?: string;
   /** The other Writing task of the same homework, already scored: one email for both. */
   pair?: {
     taskTypeLabel: string;
@@ -172,6 +174,7 @@ export function resultEmail(d: ResultEmailData): MailMessage {
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 12px">${rows}</table>`,
         d.summary ? p(d.summary) : '',
         errors,
+        d.upgradeHtml ?? '',
         rewrite,
         ...pairBlocks(d),
         p('Your full feedback and highlighted essays are on the website.'),
@@ -207,6 +210,7 @@ export function resultEmail(d: ResultEmailData): MailMessage {
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 12px">${rows}</table>`,
       d.summary ? p(d.summary) : '',
       errors,
+      d.upgradeHtml ?? '',
       rewrite,
       p('Your full feedback and highlighted essay are on the website.'),
     ],

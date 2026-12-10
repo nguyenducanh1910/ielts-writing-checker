@@ -23,6 +23,7 @@ import { groupTopErrors, jobFromEvent, pairForEmail, resultJob, resultMessage } 
 import { writingPartner } from '../writingPair';
 import type { ActionDef } from '../router';
 import type { Row } from '../schema';
+import { cleanUpgrade } from '../../../shared/upgrade';
 import { Reader } from '../validate';
 import { effectiveRewriteStatus, resultLocked, rewriteRequestFor } from '../views';
 
@@ -198,7 +199,9 @@ function readScoreForm(ctx: Ctx, payload: unknown) {
     rewrite.dueDate = rewriteR.date('dueDate', !rewrite.required);
     r.absorb('rewrite', rewriteR);
   }
-  const feedbackJson = JSON.stringify(feedback);
+  // The upgraded essay ("Bài nâng cấp") rides along in the feedback JSON.
+  const upgrade = r.has('upgrade') ? cleanUpgrade(r.raw('upgrade'), essay.body.length) : null;
+  const feedbackJson = JSON.stringify(upgrade ? { ...feedback, _upgrade: upgrade } : feedback);
   if (feedbackJson.length > MAX_CELL - 1000) {
     r.addError('feedback', 'The feedback is too long in total. Please shorten it.');
   }
@@ -215,6 +218,7 @@ function readScoreForm(ctx: Ctx, payload: unknown) {
     category,
     errors,
     rewrite,
+    upgrade,
   };
 }
 
@@ -354,7 +358,7 @@ export function saveScore(
  */
 function previewResult(ctx: Ctx, payload: unknown) {
   const form = readScoreForm(ctx, { ...(payload as object), submit: true });
-  const { essay, scores, category, errors, rewrite, generalComment, notifyAgain } = form;
+  const { essay, scores, category, errors, rewrite, generalComment, notifyAgain, upgrade } = form;
   const student = ctx.db.byId('Users', essay.student_id);
   if (!student) throw new ApiError('not_found', 'Student not found.');
   const overall = overallBand(scores as number[]);
@@ -363,6 +367,7 @@ function previewResult(ctx: Ctx, payload: unknown) {
     number
   >;
   const labels = new Map(ctx.db.all('ErrorCategories').map((c) => [c.id, c.label]));
+  const crits = new Map(ctx.db.all('ErrorCategories').map((c) => [c.id, c.criterion]));
   const sorted = [...errors].sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
   const rr = rewriteRequestFor(ctx, essay.id);
   const rewriteDueAt =
@@ -410,6 +415,13 @@ function previewResult(ctx: Ctx, payload: unknown) {
     ),
     rewriteDueAt,
     resent: wasScored,
+    upgrade: {
+      errors: errors.map((e) => ({
+        ...e,
+        criterion: crits.get(e.categoryId) ?? null,
+      })),
+      data: upgrade,
+    },
   });
   return {
     to: student.email,

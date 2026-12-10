@@ -10,6 +10,14 @@ import {
   type TaskType,
 } from '../../shared/constants';
 import { formatBand } from './format';
+import {
+  buildUpgrade,
+  circled,
+  segParagraphs,
+  UPGRADE_COLORS,
+  type UpgradeData,
+  type UpSeg,
+} from '../../shared/upgrade';
 
 export interface ReportData {
   studentName: string;
@@ -31,8 +39,11 @@ export interface ReportData {
     end: number | null;
     correction: string;
     note: string;
+    criterion?: string | null;
   }>;
   rewriteNote?: string;
+  /** "Bài nâng cấp" improvements and band. */
+  upgrade?: UpgradeData | null;
   rewriteDueAt?: string | null;
 }
 
@@ -44,6 +55,7 @@ interface Run {
   italic?: boolean;
   mark?: boolean;
   sup?: boolean;
+  strike?: boolean;
   color?: string;
 }
 type Block =
@@ -230,7 +242,72 @@ export function reportBlocks(d: ReportData): Block[] {
       if (e.note.trim()) blocks.push({ kind: 'hint', runs: inline(e.note.trim()) });
     });
   }
+  blocks.push(...upgradeBlocks(d));
   return blocks;
+}
+
+const segRun = (s: UpSeg): Run[] => {
+  const num = (color: string): Run[] =>
+    s.n !== undefined ? [{ text: circled(s.n), sup: true, bold: true, color }] : [];
+  switch (s.kind) {
+    case 'error':
+      return [
+        { text: s.text, strike: true, color: UPGRADE_COLORS.error },
+        ...num(UPGRADE_COLORS.error),
+      ];
+    case 'fix':
+      return [{ text: s.text, bold: true, color: UPGRADE_COLORS.fix }, ...num(UPGRADE_COLORS.fix)];
+    case 'up':
+      return [{ text: s.text, italic: true, color: UPGRADE_COLORS.up }];
+    default:
+      return [{ text: s.text }];
+  }
+};
+
+/** "Bài nâng cấp": the essay as written (errors crossed out) and the upgraded copy. */
+function upgradeBlocks(d: ReportData): Block[] {
+  const built = buildUpgrade(d.body, d.errors, d.upgrade ?? null);
+  if (!built.fixes && !built.ups) return [];
+  const paras = (segs: UpSeg[]): Block[] =>
+    segParagraphs(segs).map((p) => ({ kind: 'p' as const, runs: p.flatMap(segRun) }));
+  const out: Block[] = [{ kind: 'h2', text: 'Bài nâng cấp' }];
+  out.push({
+    kind: 'hint',
+    runs: [
+      { text: 'gạch đỏ', strike: true, color: UPGRADE_COLORS.error },
+      { text: ' = lỗi (số khớp danh sách lỗi) · ' },
+      { text: 'xanh lá đậm', bold: true, color: UPGRADE_COLORS.fix },
+      { text: ' = chỗ đã sửa · ' },
+      { text: 'tím nghiêng', italic: true, color: UPGRADE_COLORS.up },
+      { text: ' = chỗ nâng band · chữ đen = giữ nguyên' },
+    ],
+  });
+  out.push({ kind: 'h3', text: 'Bài của em (giữ nguyên)' }, ...paras(built.original));
+  out.push({ kind: 'h3', text: 'Bài nâng cấp' }, ...paras(built.upgraded));
+  const band = d.upgrade?.band;
+  if (band !== null && band !== undefined)
+    out.push({
+      kind: 'p',
+      runs: [
+        {
+          text: `Bản nâng cấp này ở khoảng band ${formatBand(band)} (bài của em: ${formatBand(d.overall)}).`,
+          bold: true,
+        },
+      ],
+    });
+  const notes = (d.upgrade?.items ?? []).filter((u) => u.note);
+  if (notes.length) {
+    out.push({ kind: 'h3', text: 'Vì sao những chỗ tím giúp nâng band' });
+    for (const u of notes)
+      out.push({
+        kind: 'bullet',
+        runs: [
+          { text: u.improved, italic: true, color: UPGRADE_COLORS.up },
+          { text: `: ${u.note}` },
+        ],
+      });
+  }
+  return out;
 }
 
 // ---- Word (.docx) ----------------------------------------------------------------------------
@@ -254,6 +331,7 @@ function wRun(r: Run, size = 22): string {
     `<w:sz w:val="${size}"/>`,
     r.mark ? '<w:highlight w:val="yellow"/>' : '',
     r.sup ? '<w:vertAlign w:val="superscript"/>' : '',
+    r.strike ? '<w:strike/>' : '',
   ].join('');
   return `<w:r><w:rPr>${props}</w:rPr><w:t xml:space="preserve">${xmlEscape(r.text)}</w:t></w:r>`;
 }
@@ -435,6 +513,7 @@ function htmlRuns(runs: Run[]): string {
       if (r.bold) t = `<strong>${t}</strong>`;
       if (r.italic) t = `<em>${t}</em>`;
       if (r.mark) t = `<mark>${t}</mark>`;
+      if (r.strike) t = `<s>${t}</s>`;
       if (r.color) t = `<span style="color:#${r.color}">${t}</span>`;
       return t;
     })

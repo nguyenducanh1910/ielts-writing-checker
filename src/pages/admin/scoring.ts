@@ -1,4 +1,6 @@
 // Admin scoring page: essay panel | reference panel (Claude + external tools) | score form.
+import { placeUpgrades, type UpgradeData } from '../../../shared/upgrade';
+import { upgradeView } from '../../ui/upgradeView';
 import { adjustmentText } from '../../../shared/aiScoring';
 import { overallBand } from '../../../shared/band';
 import {
@@ -77,6 +79,8 @@ interface FormState {
   errors: FormError[];
   rewrite: { required: boolean; dueDate: string; note: string };
   notifyAgain: boolean;
+  /** "Bài nâng cấp": the AI's band-raising improvements (the teacher can edit or remove them). */
+  upgrade: UpgradeData | null;
 }
 
 const BAND_OPTIONS = Array.from({ length: 19 }, (_, i) => (i / 2).toFixed(1));
@@ -248,6 +252,7 @@ function buildScoring(
       note: rw?.note ?? '',
     },
     notifyAgain: false,
+    upgrade: essay.score?.upgrade ?? null,
   };
   setUnsavedCheck(() => dirty);
   onLeave(() => setUnsavedCheck(null));
@@ -547,7 +552,84 @@ function buildScoring(
     addBtn,
   );
 
+  // ---------- Bài nâng cấp ----------
+  const upgradeBox = h('div');
+  const renderUpgrade = () => {
+    const errs = state.errors.map((e) => ({
+      start: e.start,
+      end: e.end,
+      excerpt: e.excerpt,
+      correction: e.correction,
+      criterion: data.categories.find((c) => c.id === e.categoryId)?.criterion ?? null,
+    }));
+    const up = state.upgrade;
+    const items = up?.items ?? [];
+    const bandSel = bandSelect('upgrade-band', up?.band ?? null, 'Band bản nâng cấp');
+    bandSel.addEventListener('change', () => {
+      const band = bandSel.value ? Number(bandSel.value) : null;
+      state.upgrade = { items, band };
+      dirty = true;
+      renderUpgrade();
+    });
+    replace(
+      upgradeBox,
+      upgradeView(essay.body, errs, up, { overall: null, teacher: true }) ??
+        h(
+          'p',
+          { class: 'hint' },
+          'Chưa có bài nâng cấp: cần lỗi có cách sửa thay thẳng vào bài, hoặc gợi ý nâng band của AI.',
+        ),
+      items.length
+        ? h(
+            'div',
+            null,
+            h('h3', null, `Gợi ý nâng band của AI (${items.length})`),
+            h(
+              'ol',
+              { class: 'up-edit' },
+              ...items.map((u, i) => {
+                const input = h('input', {
+                  type: 'text',
+                  value: u.improved,
+                  'aria-label': `Cách viết nâng band ${i + 1}`,
+                  maxLength: 300,
+                }) as HTMLInputElement;
+                input.addEventListener('change', () => {
+                  const v = input.value.trim();
+                  if (!v) return;
+                  state.upgrade = {
+                    band: up?.band ?? null,
+                    items: items.map((x, k) => (k === i ? { ...x, improved: v } : x)),
+                  };
+                  dirty = true;
+                  renderUpgrade();
+                });
+                const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Bỏ');
+                del.addEventListener('click', () => {
+                  state.upgrade = {
+                    band: up?.band ?? null,
+                    items: items.filter((_, k) => k !== i),
+                  };
+                  dirty = true;
+                  renderUpgrade();
+                });
+                return h(
+                  'li',
+                  null,
+                  h('span', null, `“${essay.body.slice(u.start, u.end)}” →`),
+                  input,
+                  del,
+                );
+              }),
+            ),
+          )
+        : null,
+      h('p', null, bandSel),
+    );
+  };
+
   const renderErrors = () => {
+    renderUpgrade();
     const sorted = [...state.errors].sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
     if (sorted.length === 0) {
       replace(errorsBox, h('p', { class: 'hint' }, 'No errors tagged yet.'));
@@ -798,6 +880,7 @@ function buildScoring(
       note: e.note,
     })),
     rewrite: state.rewrite,
+    upgrade: state.upgrade,
     submit,
     notifyAgain: state.notifyAgain,
     requestId,
@@ -901,6 +984,7 @@ function buildScoring(
         wordCount: essay.wordCount,
         className: data.student?.className,
         title: data.assignment?.title,
+        upgrade: state.upgrade,
       },
       preview,
       { alreadyScored: essay.status === 'scored' },
@@ -1041,6 +1125,7 @@ function buildScoring(
     tagger,
     h('h3', null, 'Tagged errors'),
     errorsBox,
+    upgradeBox,
     generalBox,
     feedbackBox,
     rewriteBox,
@@ -1118,6 +1203,11 @@ function buildScoring(
       correction: m.correction,
       note: m.note,
     }));
+    const upItems = placeUpgrades(essay.body, draft.upgrades ?? [], state.errors);
+    state.upgrade =
+      upItems.length || draft.upgradedBand != null
+        ? { items: upItems, band: draft.upgradedBand ?? null }
+        : null;
     dirty = true;
     renderAll();
     const flagged = matched.filter((m) => m.unknownCategory).length;

@@ -15,6 +15,7 @@ import { essayLabel } from './category';
 import { appUrl, type Ctx, type EssayRow } from './context';
 import { type EmailJob, type EmailType, parseEmailKey } from './email';
 import { resultEmail, rewriteReminderEmail } from './emailTemplates';
+import { type UpgradeData, type UpgradeError, upgradeHtml } from '../../shared/upgrade';
 import type { Row } from './schema';
 import { errorsView, practiceTasks, resultLocked, rewriteRequestFor, scoreView } from './views';
 import { pairOverall, resultSent, writingPartner } from './writingPair';
@@ -118,6 +119,7 @@ export function resultJob(
         rewriteDueAt:
           rr && (rr.status === 'requested' || rr.status === 'overdue') ? rr.due_at : null,
         resent: type === 'result_resent',
+        upgrade: { errors: errorsView(ctx, essay.id), data: score.upgrade },
       });
     },
   };
@@ -196,6 +198,8 @@ export function resultMessage(
     practiceTasks: number;
     /** Writing Task 1 + Task 2 of the same homework: the other task's result, for one email. */
     pair?: ResultPair | null;
+    /** The essay's errors and upgrade, for the "Bài nâng cấp" block (left out while locked). */
+    upgrade?: { errors: UpgradeError[]; data: UpgradeData | null } | null;
   },
 ) {
   const taskType = essay.task_type as TaskType;
@@ -217,5 +221,9 @@ export function resultMessage(
     url: appUrl(ctx, `/essays/${essay.id}`),
     resent: data.resent,
     pair: data.pair ?? null,
+    upgradeHtml:
+      data.upgrade && !data.practiceTasks
+        ? upgradeHtml(essay.body, data.upgrade.errors, data.upgrade.data, { overall: data.overall })
+        : '',
   });
 }

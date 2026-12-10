@@ -11,6 +11,7 @@ import { buildPracticeTasks, type PracticeError } from '../../shared/practice';
 import type { AuthUser } from './auth';
 import { essayLabel, topicName } from './category';
 import { bool, type Ctx, type EssayRow, num, parseJson } from './context';
+import { cleanUpgrade, type UpgradeData } from '../../shared/upgrade';
 import type { Row } from './schema';
 
 export type StudentEssayStatus =
@@ -111,6 +112,8 @@ export interface ScoreView {
   feedback: Record<Criterion, string>;
   generalComment: string;
   updatedAt: string;
+  /** "Bài nâng cấp" improvements and band, when the result has them. */
+  upgrade: UpgradeData | null;
 }
 
 export function scoreView(ctx: Ctx, essayId: string): ScoreView | null {
@@ -132,6 +135,7 @@ export function scoreView(ctx: Ctx, essayId: string): ScoreView | null {
     >,
     generalComment: s.general_comment,
     updatedAt: s.updated_at,
+    upgrade: cleanUpgrade((feedback as Record<string, unknown>)._upgrade, Number.MAX_SAFE_INTEGER),
   };
 }
 

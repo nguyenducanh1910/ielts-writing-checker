@@ -1,4 +1,5 @@
 // Shapes returned by the API (mirrors apps-script/src/views.ts).
+import type { UpgradeData } from '../shared/upgrade';
 import type { PracticeTask } from '../shared/practice';
 import type { Criterion, Mode, TaskType } from '../shared/constants';
 
@@ -22,6 +23,8 @@ export interface ScoreView {
   feedback: Record<Criterion, string>;
   generalComment: string;
   updatedAt: string;
+  /** "Bài nâng cấp" (absent on older results). */
+  upgrade?: UpgradeData | null;
 }
 
 export interface ErrorView {

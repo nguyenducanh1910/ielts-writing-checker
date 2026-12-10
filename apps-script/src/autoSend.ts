@@ -17,6 +17,7 @@ import { CRITERIA, LIMITS } from '../../shared/constants';
 import { bool, type Ctx, type EssayRow, num, parseJson } from './context';
 import { queueAutoDraft } from './aiScoring';
 import { saveScore } from './handlers/scoring';
+import { cleanUpgrade, placeUpgrades, type UpgradeData } from '../../shared/upgrade';
 
 export const DEFAULT_AUTO_SEND_HOURS = 24;
 /** At most this many results per hourly run (Gmail quota and the 6-minute limit). */
@@ -75,7 +76,7 @@ function teacherForm(ctx: Ctx, essay: EssayRow) {
   if (!s) return null;
   const scores = [s.criterion_1, s.criterion_2, s.criterion_3, s.criterion_4].map(num);
   if (scores.some((x) => x === null)) return null;
-  const feedback = parseJson<Record<string, string>>(s.feedback_json, {});
+  const feedback = parseJson<Record<string, unknown>>(s.feedback_json, {});
   const errors = ctx.db
     .find('ErrorLog', (e) => e.essay_id === essay.id)
     .map((e) => ({
@@ -92,7 +93,19 @@ function teacherForm(ctx: Ctx, essay: EssayRow) {
     feedback: Object.fromEntries(CRITERIA.map((c) => [c, String(feedback[c] ?? '')])),
     generalComment: s.general_comment,
     errors,
+    upgrade: cleanUpgrade(feedback._upgrade, essay.body.length),
   };
+}
+
+/** The AI's band-raising improvements placed on the essay, beside the errors. */
+function draftUpgrade(
+  body: string,
+  draft: ClaudeDraft,
+  errors: Array<{ start: number | null; end: number | null }>,
+): UpgradeData | null {
+  const items = placeUpgrades(body, draft.upgrades ?? [], errors);
+  const band = draft.upgradedBand ?? null;
+  return items.length || band !== null ? { items, band } : null;
 }
 
 /** The score form payload built from an AI result. */
@@ -118,6 +131,7 @@ function formFromDraft(ctx: Ctx, essay: EssayRow, draft: ClaudeDraft) {
     ),
     generalComment: String(draft.generalComment ?? '').slice(0, LIMITS.feedback),
     errors,
+    upgrade: draftUpgrade(essay.body, draft, errors),
   };
 }
 

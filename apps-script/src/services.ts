@@ -102,11 +102,7 @@ export interface ScriptProps {
 
 /** Keys that the admin may set from the website (Settings → Automatic scoring). */
 export type SecretName =
-  | 'GEMINI_API_KEY'
-  | 'GROQ_API_KEY'
-  | 'CEREBRAS_API_KEY'
-  | 'COHERE_API_KEY'
-  | 'OPENROUTER_API_KEY';
+  'GEMINI_API_KEY' | 'GROQ_API_KEY' | 'CEREBRAS_API_KEY' | 'COHERE_API_KEY' | 'OPENROUTER_API_KEY';
 
 export interface HttpRequest {
   url: string;

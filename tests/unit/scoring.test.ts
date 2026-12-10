@@ -162,6 +162,29 @@ describe('Submit score', () => {
     expect(app.call('essays.get', { id: essayId }, student).score.overall).toBe(6);
   });
 
+  it('keeps the upgraded essay with the score and shows it after the practice', () => {
+    const p = prepare();
+    const { app, admin, student, essayId } = p;
+    const start = BODY.indexOf('technology is good');
+    const upgrade = {
+      items: [
+        {
+          start,
+          end: start + 18,
+          improved: 'technology is highly beneficial',
+          note: 'từ mạnh hơn',
+        },
+      ],
+      band: 6.5,
+    };
+    app.call('admin.saveScore', scorePayload(p, { upgrade }), admin);
+    expect(app.call('essays.get', { id: essayId }, student).score).toBeNull();
+    const done = app.call('essays.completePractice', { id: essayId }, student);
+    expect(done.score.upgrade).toEqual(upgrade);
+    const s = app.db().findOne('Scores', (x) => x.essay_id === essayId)!;
+    expect(JSON.parse(s.feedback_json).task).toBe('Good **position**.');
+  });
+
   it('a double click sends only one email', () => {
     const p = prepare();
     const { app, admin, essayId } = p;

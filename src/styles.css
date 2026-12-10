@@ -2661,3 +2661,19 @@ a.cl-stat:hover {
     padding: 0 0 0 12px;
   }
 }
+
+/* "Bài nâng cấp": text colours only (the same colours go into emails and PDFs). */
+.upgrade { margin-top: 1.5rem; }
+.up-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+@media (max-width: 760px) { .up-cols { grid-template-columns: 1fr; } }
+.up-text p { line-height: 1.7; margin: 0 0 0.75rem; }
+.up-error { color: #b42318; text-decoration: line-through; }
+.up-fix { color: #1a7f37; font-weight: 700; }
+.up-up { color: #6b21a8; font-style: italic; }
+.up-n { font-weight: 700; margin-left: 1px; }
+.up-n-error { color: #b42318; }
+.up-n-fix { color: #1a7f37; }
+.up-legend { font-size: 0.9rem; color: #374151; }
+.up-band { font-weight: 700; }
+.up-notes li { margin-bottom: 0.35rem; }
+.up-edit li { display: flex; gap: 0.5rem; align-items: baseline; margin-bottom: 0.35rem; }

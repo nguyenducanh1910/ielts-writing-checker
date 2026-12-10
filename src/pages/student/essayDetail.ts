@@ -11,6 +11,7 @@ import type { RouteContext } from '../../router';
 import type { EssayDetail, ErrorView, ScoreView } from '../../types';
 import { async, badge, link, notice, page, table } from '../../ui/components';
 import { essayText, highlightLegend } from '../../ui/essayText';
+import { upgradeView } from '../../ui/upgradeView';
 import {
   countdown,
   formatBand,
@@ -296,6 +297,7 @@ export function essayDetailPage(ctx: RouteContext): Node {
               }),
             ),
           ),
+          upgradeView(essay.body, errors, essay.score.upgrade, { overall: essay.score.overall }),
         );
       } else {
         sections.push(h('h2', null, 'Bài viết của em'), textBox);
