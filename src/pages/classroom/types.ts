@@ -193,6 +193,8 @@ export interface WaitingItem {
 
 export interface AiAccuracy {
   days: number;
+  /** Speaking council: each AI's own result against the teacher's band (older back ends: absent). */
+  judges?: Array<{ name: string; n: number; bias: number; within: number }>;
   speaking: {
     n: number;
     /** Average (AI − teacher). Positive: the AI is more generous. */

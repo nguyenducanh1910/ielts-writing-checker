@@ -2814,4 +2814,40 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(mail.html).toContain('5 bài liền');
     expect(mail.text).toContain('Thẻ từ vựng tuần này');
   });
+
+  it('runs the Speaking council: fluency counts, a second AI, middle band when they disagree', () => {
+    const gs = load();
+    // 120 words over 60 s with 3 pauses over 1 s and 4 fillers
+    const words: any[] = [];
+    let t = 0;
+    for (let i = 0; i < 124; i++) {
+      const filler = i % 31 === 5;
+      words.push({ word: filler ? 'um' : 'word', start: t, end: t + 0.3 });
+      t += i % 40 === 39 ? 1.6 : 0.45;
+    }
+    const clip = { duration: 60, text: 'word word', words };
+    const m = gs.fluencyMetrics_([clip]);
+    expect(m).toMatchObject({ words: 120, fillers: 4, pauses: 3, wpm: 120 });
+    expect(gs.metricFcBand_(m)).toBe(6);
+    expect(gs.councilMid_([7, 5.5, 6])).toBe(6);
+    expect(gs.councilMid_([7, 6])).toBe(6.5);
+
+    gs.whisperTimed_ = () => clip;
+    gs.callBackupAi_ = () => {
+      gs.AI_PROVIDER_ = 'groq';
+      return { FC: 6, LR: 5.5, GRA: 6.5, note: 'ok' };
+    };
+    const res = {
+      criteria: { FC: { band: 7 }, LR: { band: 6 }, GRA: { band: 6.5 }, P: { band: 6 } },
+    };
+    const audio = [{ inline_data: { mime_type: 'audio/mpeg', data: 'AAAA' } }];
+    const c = gs.speakingCouncil_(res, audio, [{ text: 'Q' }], { council: true });
+    expect(c.flagged).toBe(true);
+    expect(res.criteria.FC.band).toBe(6); // 7 (Gemini), 6 (text AI), 6 (counts) -> 6
+    expect(res.criteria.LR.band).toBe(6); // 6 vs 5.5: within 0.5, unchanged
+    expect(res.criteria.P.band).toBe(6);
+    expect(c.changed).toEqual(['FC 7→6']);
+    expect(gs.councilLine_(c)).toContain('thầy nên xem');
+    expect(gs.speakingCouncil_(res, audio, [], { council: false })).toBeNull();
+  });
 });

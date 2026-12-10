@@ -153,7 +153,8 @@ const CONFIG_DEFAULTS = [
   ['Điền file phạt cho bài hết hạn trong (ngày)', 14, 'Chỉ điền bài có hạn nộp trong N ngày gần nhất'],
   ['Tạo tab tháng sau trong file phạt từ ngày', 25, 'Từ ngày này hằng tháng, tự nhân bản tab tháng hiện tại thành tab tháng sau (0 = tắt)'],
   ['Báo HS ngay khi bài thiếu phần', true, 'Email cho HS (mỗi lần nộp 1 email) khi bài thiếu Task, file trống, chưa có ghi âm, bấm Nộp mà chưa làm Form, hoặc làm Form mà chưa bấm Nộp'],
-  ['Gửi email ôn tập cuối tuần', true, 'Chủ nhật (cùng giờ báo cáo): gửi mỗi HS các câu R/L làm sai trong 7 ngày qua kèm giải thích'],
+  ['Gửi email ôn tập cuối tuần', true, 'Chủ nhật (cùng giờ báo cáo): gửi mỗi HS các câu R/L làm sai trong 7 ngày qua kèm giải thích, chuỗi nộp đúng hạn và tối đa 10 thẻ từ vựng'],
+  ['Hội đồng chấm Speaking', true, 'Sau khi Gemini chấm: Groq Whisper đo độ trôi chảy + 1 AI chữ chấm FC/LR/GRA; lệch > 0,5 band thì lấy mức giữa và đánh dấu "thầy nên xem" (cần khoá Groq)'],
 ];
 
 const MAX_RUN_MS = 5 * 60 * 1000; // Apps Script giới hạn 6 phút / lần chạy
@@ -162,6 +163,8 @@ function timeUp_() { return Date.now() - RUN_START > MAX_RUN_MS; }
 // Một bài AI (nhất là Speaking chấm phiếu chi tiết) có thể mất 2–3 phút: chỉ bắt đầu khi lượt chạy còn ≥ 2,5 phút
 const AI_START_LIMIT_MS = 3.5 * 60 * 1000;
 function noTimeForAi_() { return Date.now() - RUN_START > AI_START_LIMIT_MS; }
+/** Thời gian còn lại trước giới hạn 6 phút của Google (ms). */
+function runLeftMs_() { return 6 * 60 * 1000 - (Date.now() - RUN_START); }
 
 class PermanentError extends Error {}
 class QuotaError extends Error {}
@@ -971,6 +974,7 @@ function getConfig_() {
     penaltyDays: num('Điền file phạt cho bài hết hạn trong (ngày)', 14),
     penaltyTabDay: num('Tạo tab tháng sau trong file phạt từ ngày', 25),
     weeklyReview: bool('Gửi email ôn tập cuối tuần', true),
+    council: bool('Hội đồng chấm Speaking', true),
     notifyIncomplete: bool('Báo HS ngay khi bài thiếu phần', true),
   };
 }
@@ -2030,12 +2034,21 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     if (!res.transcript) res.transcript = res.answers.map(a => plainScript_(a.script)).join('\n');
     res.fromTranscript = fromTranscript;
   }
+  // Hội đồng chấm: chỉ khi Gemini đã nghe được file ghi âm (không chạy với bài chấm từ bản chép lời/AI dự phòng)
+  let council = null;
+  if (isSpeaking && provider === 'gemini' && !fromTranscript) {
+    try {
+      setRunStep_('hội đồng chấm: ' + RUN_ROW_);
+      council = speakingCouncil_(res, content.parts.filter(p => p.inline_data && /^audio\//i.test(p.inline_data.mime_type)), task.parts, cfg);
+      if (council) res.council = council;
+    } catch (e) { console.log('Hội đồng chấm lỗi: ' + e.message); council = null; }
+  }
   const critBands = crit.map(c => res.criteria && res.criteria[c] ? Number(res.criteria[c].band) : NaN);
   const overall = critBands.every(b => !isNaN(b)) ? roundIelts_(critBands.reduce((a, b) => a + b, 0) / 4) : Number(res.overall_band) || '';
   const critStr = crit.map((c, k) => c + ' ' + (isNaN(critBands[k]) ? '?' : critBands[k])).join(', ');
   if (fromTranscript) res.summary = '[Chấm từ bản chép lời — điểm Phát âm (P) chỉ là ước lượng, nên nghe lại file ghi âm.] ' + (res.summary || '');
   const docUrl = writeFeedbackDoc_(r, skill, crit, res, overall, cfg);
-  if (isSpeaking) { try { recordSpeakingAi_(r, critBands, overall, res.transcript); } catch (e) { /* bỏ qua */ } }
+  if (isSpeaking) { try { recordSpeakingAi_(r, critBands, overall, res.transcript, council); } catch (e) { /* bỏ qua */ } }
   if (detailed) {
     res.overall = overall;
     try { saveSpeakingData_(r, res, cfg); } catch (e) { log_('Lỗi lưu dữ liệu phiếu Speaking', e.stack || e.message); }
@@ -2046,7 +2059,8 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     band: overall,
     summary: 'Band ' + overall + ' (' + critStr + '). ' + (res.summary || ''),
     docUrl,
-    status: aiProviderName_(provider) ? 'Đã chấm (AI · ' + aiProviderName_(provider) + ') — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt',
+    status: (aiProviderName_(provider) ? 'Đã chấm (AI · ' + aiProviderName_(provider) + ') — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt') +
+      (council && council.flagged ? ' · hội đồng AI lệch nhau, thầy nên xem' : ''),
     stamp: true,
   };
 }
@@ -2130,6 +2144,145 @@ function floorHalf_(x) { return Math.floor(x * 2 + 1e-9) / 2; }
 function bandNum_(x) { const n = Number(x); return isNaN(n) ? NaN : Math.max(0, Math.min(9, Math.round(n * 2) / 2)); }
 
 /** Điểm 4 tiêu chí = trung bình tiêu chí thành phần, làm tròn xuống 0.5 (như mẫu thầy gửi: 7.5/6.5/7.5/6.5 → 7.0). */
+// ---- Hội đồng chấm Speaking (10/12): Gemini nghe audio + Groq Whisper đo độ trôi chảy + 1 AI chữ ----
+// Gemini chấm đủ 4 tiêu chí như cũ. Whisper chép lời kèm mốc thời gian từng từ → đếm số từ/phút,
+// khoảng lặng > 1 giây, từ đệm (phép đếm, không phải AI đoán). Một AI chữ khác (Groq/Cohere/OpenRouter)
+// chấm FC/LR/GRA trên bản chép lời. Lệch > 0,5 band: lấy mức giữa và đánh dấu "thầy nên xem".
+// Phát âm (P) chỉ Gemini nghe được nên giữ điểm Gemini.
+const COUNCIL_GAP = 0.5;
+const COUNCIL_MIN_LEFT_MS = 100 * 1000; // còn ít hơn 100 giây trong lượt chạy: bỏ qua hội đồng
+const COUNCIL_MAX_B64 = 10 * 1024 * 1024; // ~7 MB file ghi âm (file lớn hơn: chỉ Gemini)
+const FILLER_RE_ = /^(u+h+|u+m+|e+r+|e+r+m+|a+h+|h+m+|m+h*m+)$/i;
+
+/** Whisper (Groq) chép lời kèm mốc thời gian từng từ. null nếu không dùng được. */
+function whisperTimed_(part) {
+  const key = PropertiesService.getScriptProperties().getProperty('GROQ_API_KEY');
+  if (!key || GROQ_DOWN_ || !part || !part.inline_data) return null;
+  if (String(part.inline_data.data || '').length > COUNCIL_MAX_B64) return null;
+  const mime = String(part.inline_data.mime_type).toLowerCase();
+  const blob = Utilities.newBlob(Utilities.base64Decode(part.inline_data.data), mime, 'recording.' + (GROQ_AUDIO_EXT_[mime] || 'mp3'));
+  const resp = UrlFetchApp.fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+    method: 'post', headers: { Authorization: 'Bearer ' + key },
+    payload: { file: blob, model: 'whisper-large-v3', language: 'en', response_format: 'verbose_json', 'timestamp_granularities[]': 'word', temperature: '0',
+      prompt: 'Umm, let me think, uh... I mean, like, hmm, so, er, yeah.' },
+    muteHttpExceptions: true,
+  });
+  if (resp.getResponseCode() !== 200) {
+    console.log('Whisper (hội đồng) ' + resp.getResponseCode() + ': ' + resp.getContentText().slice(0, 200));
+    if (resp.getResponseCode() === 401 || resp.getResponseCode() === 403) GROQ_DOWN_ = true;
+    return null;
+  }
+  try { return JSON.parse(resp.getContentText()); } catch (e) { return null; }
+}
+
+/** Chỉ số trôi chảy từ các từ có mốc thời gian (nhiều file ghi âm: cộng dồn). */
+function fluencyMetrics_(clips) {
+  let words = 0, fillers = 0, pauses = 0, longPauses = 0, dur = 0;
+  const texts = [];
+  clips.forEach(c => {
+    const ws = (c.words || []).filter(w => w && typeof w.start === 'number');
+    dur += Number(c.duration) || (ws.length ? ws[ws.length - 1].end : 0);
+    texts.push(String(c.text || '').trim());
+    ws.forEach((w, i) => {
+      const bare = String(w.word || '').replace(/[^a-z]/gi, '');
+      if (FILLER_RE_.test(bare)) fillers++; else if (bare) words++;
+      if (i > 0) { const gap = w.start - ws[i - 1].end; if (gap > 1) pauses++; if (gap > 2.5) longPauses++; }
+    });
+  });
+  const min = dur / 60;
+  if (min < 0.25 || words < 20) return null;
+  return {
+    minutes: Math.round(min * 10) / 10, words, wpm: Math.round(words / min), fillers, fillersPerMin: Math.round(fillers / min * 10) / 10,
+    pauses, pausesPerMin: Math.round(pauses / min * 10) / 10, longPauses, transcript: texts.join('\n'),
+  };
+}
+
+/** Band FC ước lượng từ phép đếm (thô, chỉ là 1 phiếu trong hội đồng). */
+function metricFcBand_(m) {
+  if (!m) return NaN;
+  let b = m.wpm < 70 ? 4.5 : m.wpm < 90 ? 5 : m.wpm < 110 ? 5.5 : m.wpm < 130 ? 6 : m.wpm < 150 ? 6.5 : 7;
+  if (m.pausesPerMin > 6) b -= 1; else if (m.pausesPerMin > 4) b -= 0.5;
+  if (m.fillersPerMin > 8) b -= 0.5;
+  if (m.longPauses >= 3 && m.minutes < 4) b -= 0.5;
+  return Math.max(4, Math.min(8, b));
+}
+
+/** Mức giữa: trung vị (3 phiếu) hoặc trung bình làm tròn xuống 0,5 (2 phiếu). */
+function councilMid_(vals) {
+  const v = vals.filter(x => !isNaN(x)).sort((a, b) => a - b);
+  if (!v.length) return NaN;
+  if (v.length % 2) return v[(v.length - 1) / 2];
+  return floorHalf_((v[v.length / 2 - 1] + v[v.length / 2]) / 2);
+}
+
+/** AI chữ (không phải Gemini) chấm FC/LR/GRA trên bản chép lời. */
+function councilTextJudge_(transcript, m, taskText) {
+  const parts = [{ text: [
+    'You are a certified IELTS Speaking examiner. You only have an automatic transcript of the student\'s recording and measured fluency numbers (no audio).',
+    'Score Fluency & Coherence (FC), Lexical Resource (LR) and Grammatical Range & Accuracy (GRA) strictly by the public IELTS band descriptors, 0-9 in 0.5 steps. Do not inflate.',
+    'Fluency measurements: ' + m.wpm + ' words per minute, ' + m.pausesPerMin + ' pauses over 1 second per minute, ' + m.fillersPerMin + ' fillers (uh/um) per minute, ' + m.minutes + ' minutes of speech.',
+    'Return JSON only: {"FC": 6.0, "LR": 6.0, "GRA": 6.0, "note": "one short sentence in Vietnamese"}',
+    '--- QUESTIONS ---', String(taskText || '').slice(0, 3000),
+    '--- TRANSCRIPT ---', String(transcript).slice(0, 12000),
+  ].join('\n') }];
+  const saved = AI_PROVIDER_;
+  try {
+    const res = callBackupAi_(parts);
+    if (!res) return null;
+    const b = k => bandNum_(res[k] !== undefined ? res[k] : (res.criteria && res.criteria[k] && res.criteria[k].band));
+    const out = { FC: b('FC'), LR: b('LR'), GRA: b('GRA'), note: String(res.note || '').slice(0, 300), by: aiProviderName_(AI_PROVIDER_) || AI_PROVIDER_ };
+    return ['FC', 'LR', 'GRA'].some(k => !isNaN(out[k])) ? out : null;
+  } finally { AI_PROVIDER_ = saved; }
+}
+
+/**
+ * Chạy hội đồng trên kết quả của Gemini (sửa res.criteria khi các AI lệch nhau). Trả về tóm tắt để
+ * ghi vào Trạng thái chấm và sheet Mẫu Speaking; null khi không chạy được (thiếu khoá, file lớn, hết giờ).
+ */
+function speakingCouncil_(res, audioParts, taskParts, cfg) {
+  if (!cfg.council || !audioParts.length) return null;
+  if (runLeftMs_() < COUNCIL_MIN_LEFT_MS) return null;
+  const clips = [];
+  for (let i = 0; i < audioParts.length; i++) {
+    const c = whisperTimed_(audioParts[i]);
+    if (!c) return null;
+    clips.push(c);
+  }
+  const m = fluencyMetrics_(clips);
+  if (!m) return null;
+  const taskText = (taskParts || []).map(p => p.text || '').join('\n');
+  const judge = councilTextJudge_(m.transcript, m, taskText);
+  const gem = {};
+  ['FC', 'LR', 'GRA', 'P'].forEach(k => { gem[k] = bandNum_(res.criteria && res.criteria[k] && res.criteria[k].band); });
+  const metricFC = metricFcBand_(m);
+  const changed = [];
+  ['FC', 'LR', 'GRA'].forEach(k => {
+    const votes = [gem[k], judge ? judge[k] : NaN].concat(k === 'FC' ? [metricFC] : []);
+    const others = votes.slice(1).filter(x => !isNaN(x));
+    if (isNaN(gem[k]) || !others.length) return;
+    if (others.some(x => Math.abs(x - gem[k]) > COUNCIL_GAP)) {
+      const mid = councilMid_(votes);
+      if (!isNaN(mid) && mid !== gem[k]) {
+        res.criteria[k].band = mid;
+        changed.push(k + ' ' + gem[k] + '→' + mid);
+      } else changed.push(k + ' (lệch, giữ ' + gem[k] + ')');
+    }
+  });
+  return { gemini: gem, judge, metrics: { wpm: m.wpm, pausesPerMin: m.pausesPerMin, fillersPerMin: m.fillersPerMin, minutes: m.minutes, words: m.words },
+    metricFC, changed, flagged: changed.length > 0 };
+}
+
+/** Dòng ngắn cho thầy (Trạng thái chấm / ô xem bài): số đo + điểm từng AI. */
+function councilLine_(c) {
+  if (!c) return '';
+  const j = c.judge;
+  return 'Hội đồng: ' + c.metrics.wpm + ' từ/phút, ' + c.metrics.pausesPerMin + ' lần ngừng >1s/phút, ' + c.metrics.fillersPerMin + ' từ đệm/phút' +
+    ' · Gemini FC ' + c.gemini.FC + ' LR ' + c.gemini.LR + ' GRA ' + c.gemini.GRA +
+    (j ? ' · ' + j.by + ' FC ' + j.FC + ' LR ' + j.LR + ' GRA ' + j.GRA : '') +
+    (isNaN(c.metricFC) ? '' : ' · số đo FC ≈ ' + c.metricFC) +
+    (c.flagged ? ' · lệch > 0,5: ' + c.changed.join(', ') + ' (đã lấy mức giữa, thầy nên xem)' : ' · các AI khớp nhau');
+}
+
 function applySubBands_(res) {
   res.criteria = res.criteria || {};
   Object.keys(SPK_SUBS_).forEach(c => {
@@ -2491,7 +2644,7 @@ function writeSpeakingReviewDoc_(body, r, d, overall) {
 
 // ---- Hiệu chỉnh chấm Speaking: bài thầy đã duyệt làm mẫu + độ lệch AI so với thầy ----
 const SPK_HEADERS = ['Submission ID', 'Lớp', 'Bài tập', 'Học sinh', 'Chấm lúc', 'AI FC', 'AI LR', 'AI GRA', 'AI P', 'AI Band', 'Band thầy', 'Bản chép lời', 'Dùng làm mẫu', 'Duyệt lúc',
-  'Tự duyệt']; // Tự duyệt: hệ thống tự duyệt (thầy không xem) — không tính độ lệch, không làm bài mẫu
+  'Tự duyệt', 'Hội đồng']; // Tự duyệt: hệ thống tự duyệt (thầy không xem) — không tính độ lệch, không làm bài mẫu
 const K_ = indexMap_(SPK_HEADERS);
 const SPEAKING_SPREAD_ =
   'Differentiate between candidates: use the whole band range that the evidence supports (e.g. 4.0, 4.5, 5.5, 6.5), not a default Band 5. ' +
@@ -2507,11 +2660,13 @@ function spkTable_() {
 }
 
 /** Lưu kết quả AI của 1 bài Speaking (bản chép lời + điểm từng tiêu chí). */
-function recordSpeakingAi_(r, bands, overall, transcript) {
+function recordSpeakingAi_(r, bands, overall, transcript, council) {
   const t = spkTable_();
   const id = String(r[S['Submission ID']]);
+  // Hội đồng: điểm riêng của từng AI (để đo AI nào sát band thầy hơn)
+  const cj = council ? JSON.stringify({ g: council.gemini, j: council.judge ? { by: council.judge.by, FC: council.judge.FC, LR: council.judge.LR, GRA: council.judge.GRA } : null, m: council.metricFC, wpm: council.metrics.wpm }) : '';
   const row = [id, r[S['Lớp']], r[S['Bài tập']], r[S['Học sinh']], new Date(),
-    bands[0], bands[1], bands[2], bands[3], overall, '', String(transcript || '').slice(0, 3000), true, '', ''];
+    bands[0], bands[1], bands[2], bands[3], overall, '', String(transcript || '').slice(0, 3000), true, '', '', cj];
   const i = t.rows.findIndex(x => String(x[K_['Submission ID']]) === id);
   if (i >= 0) {
     row[K_['Dùng làm mẫu']] = t.rows[i][K_['Dùng làm mẫu']] === false ? false : true;
@@ -2553,6 +2708,7 @@ function aiAccuracy_() {
   const tz = Session.getScriptTimeZone();
   return {
     days: AI_ACC_DAYS_,
+    judges: councilAccuracy_(rows),
     speaking: {
       n: d.length,
       bias: d.length ? Math.round(d.reduce((a, b) => a + b, 0) / d.length * 100) / 100 : null,
@@ -2567,6 +2723,32 @@ function aiAccuracy_() {
           final: Number(g.x[K_['Band thầy']]), at: Utilities.formatDate(g.x[K_['Duyệt lúc']], tz, 'dd/MM') })),
     },
   };
+}
+
+/** Độ lệch riêng của từng AI trong hội đồng so với band thầy (bài có cột "Hội đồng"). */
+function councilAccuracy_(rows) {
+  const acc = {};
+  const add = (name, ai, teacher) => {
+    if (isNaN(ai)) return;
+    const a = acc[name] = acc[name] || [];
+    a.push(ai - teacher);
+  };
+  const avg4 = xs => xs.every(x => !isNaN(x)) ? roundIelts_(xs.reduce((s2, x) => s2 + x, 0) / 4) : NaN;
+  rows.forEach(x => {
+    let c;
+    try { c = JSON.parse(String(x[K_['Hội đồng']] || '')); } catch (e) { return; }
+    if (!c || !c.g) return;
+    const teacher = Number(x[K_['Band thầy']]);
+    const g = c.g;
+    add('Gemini (một mình)', avg4([g.FC, g.LR, g.GRA, g.P].map(Number)), teacher);
+    if (c.j) add((c.j.by || 'AI chữ') + ' (bản chép lời)', avg4([c.j.FC, c.j.LR, c.j.GRA, g.P].map(Number)), teacher);
+    add('Hội đồng (điểm đã gộp)', Number(x[K_['AI Band']]), teacher);
+  });
+  return Object.keys(acc).map(name => {
+    const d = acc[name];
+    return { name, n: d.length, bias: Math.round(d.reduce((a, b) => a + b, 0) / d.length * 100) / 100,
+      within: Math.round(d.filter(v => Math.abs(v) <= 0.5).length / d.length * 100) };
+  });
 }
 
 /** Bài mẫu (band thầy đã duyệt, nhiều mức band khác nhau) + độ lệch trung bình AI so với thầy. */
@@ -7616,7 +7798,10 @@ function portalFeedbackText_(p) {
   if (!id) throw new PortalError('not_found', 'Bài này chưa có file nhận xét.');
   let text;
   try { text = DocumentApp.openById(id).getBody().getText(); } catch (e) { throw new PortalError('bad_request', 'Không mở được file nhận xét (có thể đã bị xoá).'); }
-  return { text: String(text).replace(/\n{3,}/g, '\n\n').slice(0, 30000) };
+  // Hội đồng chấm Speaking: chỉ thầy thấy (không có trong phiếu gửi học sinh)
+  let council = '';
+  try { const d = loadSpeakingData_(r); if (d && d.council) council = councilLine_(d.council) + '\n\n'; } catch (e) { /* bỏ qua */ }
+  return { text: (council + String(text)).replace(/\n{3,}/g, '\n\n').slice(0, 30000) };
 }
 
 /** Tải phiếu nhận xét về máy trước khi gửi: pdf = đúng phiếu học sinh nhận (Speaking chi tiết: phiếu thiết kế, có band

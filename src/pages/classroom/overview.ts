@@ -311,6 +311,20 @@ export function accuracyBlock(acc: AiAccuracy | null | undefined, writing: Sourc
           ),
         )
       : null,
+    acc?.judges?.length
+      ? h(
+          'details',
+          { 'data-testid': 'council-accuracy' },
+          h('summary', null, 'Hội đồng chấm Speaking: từng AI so với thầy'),
+          h(
+            'ul',
+            { class: 'cl-health-list' },
+            ...acc.judges.map((j) =>
+              h('li', null, h('b', null, j.name), ` (${j.n} bài): ${biasText(j.bias)} · ${j.within}% lệch không quá 0.5 band`),
+            ),
+          ),
+        )
+      : null,
     sp && sp.auto
       ? h('p', { class: 'cl-muted' }, `Không tính ${sp.auto} bài hệ thống tự duyệt (thầy chưa xem).`)
       : null,
