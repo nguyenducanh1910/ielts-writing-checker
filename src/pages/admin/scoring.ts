@@ -566,6 +566,7 @@ function buildScoring(
     const up = state.upgrade;
     const items = up?.items ?? [];
     const bandSel = bandSelect('upgrade-band', up?.band ?? null, 'Band bản nâng cấp');
+    bandSel.setAttribute('aria-label', 'Band của bài nâng cấp');
     bandSel.addEventListener('change', () => {
       const band = bandSel.value ? Number(bandSel.value) : null;
       state.upgrade = { items, band };
