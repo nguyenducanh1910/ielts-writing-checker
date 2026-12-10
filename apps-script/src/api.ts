@@ -10,6 +10,7 @@ import { listActions } from './handlers/lists';
 import { scoringActions } from './handlers/scoring';
 import { assignmentActions } from './handlers/assignments';
 import { essayActions } from './handlers/essays';
+import { suspicionActions } from './handlers/suspicion';
 import { type ApiResponse, handleRequest, registerActions } from './router';
 import type { Services } from './services';
 
@@ -29,6 +30,7 @@ function ensureRegistered(): void {
   registerActions(scoringActions);
   registerActions(dashboardActions);
   registerActions(aiActions);
+  registerActions(suspicionActions);
 }
 
 export function callApi(svc: Services, rawBody: string): ApiResponse {

@@ -176,6 +176,13 @@ export interface AdminEssayResponse {
   recurringErrors: Array<{ category: string; count: number }>;
   /** Submitted essays (this one included) that answer the same prompt. */
   samePrompt: { key: string; count: number } | null;
+  /** "Mức nghi ngờ" (teacher only; older back ends: absent). */
+  suspicion?: {
+    score: number;
+    reasons: Array<{ source: string; points: number; text: string }>;
+    verdict: string;
+  } | null;
+  suspicionStats?: { answered: number; right: number };
   isSample: boolean;
   emailEvents: Array<{
     id: string;

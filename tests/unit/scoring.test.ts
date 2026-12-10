@@ -185,6 +185,21 @@ describe('Submit score', () => {
     expect(JSON.parse(s.feedback_json).task).toBe('Good **position**.');
   });
 
+  it('shows the suspicion meter to the teacher and stores the verdict', () => {
+    const p = prepare();
+    const { app, admin, essayId } = p;
+    const view = app.call('admin.essay', { id: essayId }, admin);
+    expect(view.suspicion).toMatchObject({ score: expect.any(Number), verdict: '' });
+    const res = app.call('admin.suspicion.verdict', { essayId, verdict: 'wrong' }, admin);
+    expect(res).toMatchObject({ verdict: 'wrong', stats: { answered: 1, right: 0 } });
+    expect(app.call('admin.essay', { id: essayId }, admin).suspicion.verdict).toBe('wrong');
+    expect(
+      app.raw('admin.suspicion.verdict', { essayId, verdict: 'right' }, p.student),
+    ).toMatchObject({
+      ok: false,
+    });
+  });
+
   it('a double click sends only one email', () => {
     const p = prepare();
     const { app, admin, essayId } = p;

@@ -24,6 +24,7 @@ import { archiveEssay } from '../drive';
 import type { ActionDef } from '../router';
 import type { Row } from '../schema';
 import { Reader } from '../validate';
+import { suspicionFor, suspicionStats } from './suspicion';
 import { resultSent, writingPartner } from '../writingPair';
 import {
   errorsView,
@@ -365,6 +366,9 @@ function adminEssay(ctx: Ctx, payload: unknown) {
     recurringErrors: recurringErrors(ctx, essay.student_id, essay.id),
     isSample: isSample(ctx, essay.id),
     samePrompt: samePrompt(ctx, essay),
+    /** "Mức nghi ngờ" (teacher only) and how often the teacher agreed with it. */
+    suspicion: suspicionFor(ctx, essay),
+    suspicionStats: suspicionStats(ctx),
     emailEvents: ctx.db
       .find('EmailEvents', (e) => e.essay_id === essay.id)
       .map((e) => ({

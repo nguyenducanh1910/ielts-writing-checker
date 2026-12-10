@@ -2682,3 +2682,7 @@ a.cl-stat:hover {
 .cl-progress-note { margin: 0.5rem 0 1rem; }
 .cl-up { color: #1a7f37; font-weight: 600; }
 .cl-down { color: #b42318; }
+.suspicion { border-left: 4px solid #1a7f37; padding: 0.5rem 0.75rem; margin: 0.75rem 0; background: #f6f8f7; }
+.suspicion-warn { border-left-color: #d97706; }
+.suspicion-danger { border-left-color: #b42318; }
+.suspicion ul { margin: 0.4rem 0; }

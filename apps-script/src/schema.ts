@@ -145,6 +145,8 @@ export const SCHEMA = {
    * for the "Lớp học" view of the scoring queue. Created on first use if setup() has not run.
    */
   PortalLinks: ['essay_id', 'class_label', 'assignment', 'coursework_id', 'updated_at'],
+  /** The teacher's answer to "Mức nghi ngờ" (right / wrong), to measure how well it guesses. */
+  SuspicionVerdicts: ['essay_id', 'score', 'verdict', 'created_at'],
 } as const;
 
 export type TableName = keyof typeof SCHEMA;

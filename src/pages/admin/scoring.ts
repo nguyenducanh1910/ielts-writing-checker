@@ -369,6 +369,7 @@ function buildScoring(
     essay.hasImage
       ? remoteImage('admin.essayImage', { essayId: essay.id }, 'Chart or diagram for this task')
       : null,
+    suspicionBox(essay.id, data.suspicion ?? null, data.suspicionStats ?? null),
     h('h3', null, 'Essay text'),
     selectionInfo,
     highlightLegend(),
@@ -1723,4 +1724,57 @@ function buildClaudePanel(opts: {
     reconcileStatus,
   );
   return { element, focusPaste: () => reply.focus() };
+}
+
+/** "Mức nghi ngờ" bài chép / AI viết: only the teacher sees it; the answers measure how well it guesses. */
+function suspicionBox(
+  essayId: string,
+  sus: AdminEssayResponse['suspicion'] | null,
+  stats: AdminEssayResponse['suspicionStats'] | null,
+): HTMLElement | null {
+  if (!sus) return null;
+  const tone = sus.score >= 50 ? 'danger' : sus.score >= 25 ? 'warn' : 'ok';
+  const statLine = h('p', { class: 'hint' });
+  const showStats = (st: { answered: number; right: number } | null | undefined) =>
+    replace(
+      statLine,
+      st && st.answered
+        ? `Thầy đã đánh giá ${st.answered} lần, thước đo đúng ${st.right} lần (${Math.round((st.right / st.answered) * 100)}%).`
+        : 'Bấm Đúng / Không đúng để hệ thống biết thước đo đoán chuẩn đến đâu.',
+    );
+  showStats(stats);
+  let verdict = sus.verdict;
+  const btn = (value: 'right' | 'wrong', label: string) => {
+    const b = h(
+      'button',
+      { type: 'button', class: `btn btn-small${verdict === value ? ' btn-primary' : ''}` },
+      label,
+    );
+    b.addEventListener('click', () => {
+      const next = verdict === value ? '' : value;
+      void api<{ verdict: string; stats: { answered: number; right: number } }>(
+        'admin.suspicion.verdict',
+        { essayId, verdict: next },
+      ).then((res) => {
+        verdict = res.verdict;
+        right.classList.toggle('btn-primary', verdict === 'right');
+        wrong.classList.toggle('btn-primary', verdict === 'wrong');
+        showStats(res.stats);
+      });
+    });
+    return b;
+  };
+  const right = btn('right', 'Đúng (bài có vấn đề)');
+  const wrong = btn('wrong', 'Không đúng');
+  return h(
+    'div',
+    { class: `suspicion suspicion-${tone}`, dataset: { testid: 'suspicion' } },
+    h('strong', null, `Mức nghi ngờ chép bài / AI viết: ${sus.score}%`),
+    h('span', { class: 'hint' }, ' · chỉ thầy thấy, không trừ điểm, không báo học sinh'),
+    sus.reasons.length
+      ? h('ul', null, ...sus.reasons.map((r) => h('li', null, `${r.text} (+${r.points})`)))
+      : h('p', { class: 'hint' }, 'Không thấy dấu hiệu bất thường.'),
+    sus.reasons.length ? h('div', { class: 'actions' }, right, wrong) : null,
+    sus.reasons.length ? statLine : null,
+  );
 }
