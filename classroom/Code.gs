@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-10.1';
+const CLASSROOM_VERSION = '2026-12-10.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -4400,6 +4400,10 @@ function createRLForm_(plan, item) {
   return { id: form.getId(), editUrl: form.getEditUrl(), publishedUrl: form.getPublishedUrl(), title };
 }
 
+/**
+ * Hướng dẫn trong mô tả bài tập (Classroom): từng bước bấm, ghi cả tên nút tiếng Việt và tiếng Anh
+ * (máy học sinh có thể để Classroom tiếng Anh). 10/12: nhiều HS không biết mở file Writing / nộp ghi âm / bấm Nộp.
+ */
 function assignDescription_(plan) {
   const tz = Session.getScriptTimeZone();
   const lines = [];
@@ -4411,22 +4415,32 @@ function assignDescription_(plan) {
       const item = plan.rl.filter(x => x.k === k)[0];
       lines.push(n + '. ' + item.name.toUpperCase() + ' (' + item.total + ' câu)');
       lines.push(k === 'L' ? '- Nghe file audio đính kèm (nên nghe 1 lần như thi thật), làm bài trên đề.' : '- Đọc đề trong file đính kèm và làm bài.');
-      lines.push('- Điền đáp án vào Google Form "' + plan.session + ' ' + item.name + ' – ' + plan.className + '" (link đính kèm bên dưới).');
+      lines.push('- Bấm vào Google Form "' + plan.session + ' ' + item.name + ' – ' + plan.className + '" (đính kèm bên dưới), điền đáp án, kéo xuống cuối Form bấm "Gửi" (Submit).');
+      lines.push('- Làm Form bằng đúng tài khoản Google em dùng để vào Classroom, nếu không thầy/cô sẽ không thấy bài của em.');
     } else if (k === 'W') {
-      lines.push(n + '. WRITING');
-      lines.push('- Mở file "' + plan.writingFile + '" (mỗi bạn có 1 bản riêng, có tên của em) và viết bài NGAY TRONG FILE ĐÓ. Không tạo file mới, không nộp file khác.');
-      lines.push('- Viết bài NGAY DƯỚI dòng ' + plan.components.filter(c => /^Writing/.test(c)).map(c => '"TASK ' + c.slice(-1) + ' – Answer"').join(' và ') + '. KHÔNG xoá các dòng tiêu đề này.');
+      const marks = plan.components.filter(c => /^Writing/.test(c)).map(c => '"TASK ' + c.slice(-1) + ' – Answer"').join(' và ');
+      lines.push(n + '. WRITING (viết thẳng vào file có tên của em, không tạo file mới)');
+      lines.push('- Bước 1: Ở khung "Bài tập của bạn" (Your work) bên phải (trên điện thoại: kéo xuống dưới), bấm vào file "' + plan.writingFile + '" có tên của em.');
+      lines.push('- Bước 2: Bấm nút "Mở bằng Google Tài liệu" (Open with Google Docs) ở phía trên file.');
+      lines.push('- Bước 3: Nhìn cạnh tên file: có chữ .DOCX màu xanh là em đang mở đúng file. Không thấy chữ .DOCX thì đóng tab, mở lại từ Classroom.');
+      lines.push('- Bước 4: Viết bài NGAY DƯỚI dòng ' + marks + '. KHÔNG xoá các dòng tiêu đề này.');
+      lines.push('- Bước 5: Google tự lưu bài (thấy chữ "Đã lưu vào Drive"). Không cần tải file về, không cần đính kèm lại. Đóng tab và quay lại Classroom.');
+      lines.push('- Không chụp ảnh bài, không nộp file khác.');
       const wp = (plan.writing && plan.writing.parts) || {};
-      Object.keys(wp).forEach(n => lines.push('- Task ' + n + ': em CHỈ CẦN VIẾT phần ' + WRITING_PARTS[n][wp[n]].label.toUpperCase() +
-        ' (khoảng ' + WRITING_PARTS[n][wp[n]].words.join('–') + ' từ), không cần viết cả bài.'));
+      Object.keys(wp).forEach(t => lines.push('- Task ' + t + ': em CHỈ CẦN VIẾT phần ' + WRITING_PARTS[t][wp[t]].label.toUpperCase() +
+        ' (khoảng ' + WRITING_PARTS[t][wp[t]].words.join('–') + ' từ), không cần viết cả bài.'));
     } else {
       lines.push(n + '. SPEAKING');
-      lines.push('- Ghi âm câu trả lời bằng app ghi âm của điện thoại, lưu dạng mp3 hoặc m4a (tối đa khoảng 10 phút). Chỉ ghi âm, không quay video.');
-      lines.push('- Bấm "Thêm" > "Tệp" để ĐÍNH KÈM file ghi âm vào bài tập này. Không dán link Google Drive. Tên file đặt thế nào cũng được.');
+      lines.push('- Bước 1: Ghi âm câu trả lời bằng app ghi âm của điện thoại, lưu dạng mp3 hoặc m4a (tối đa khoảng 10 phút). Chỉ ghi âm, không quay video.');
+      lines.push('- Bước 2: Ở khung "Bài tập của bạn" (Your work), bấm "+ Thêm hoặc tạo" (Add or create) → "Tệp" (File) → chọn file ghi âm → bấm "Tải lên" (Upload).');
+      lines.push('- Bước 3: Thấy file ghi âm hiện trong khung "Bài tập của bạn" là được. Không dán link Google Drive. Tên file đặt thế nào cũng được.');
     }
     lines.push('');
   });
-  lines.push('Làm xong tất cả các phần thì bấm "NỘP BÀI" (Turn in).');
+  lines.push('NỘP BÀI (bắt buộc):');
+  lines.push('- Làm xong TẤT CẢ các phần, bấm nút xanh "Nộp bài" (Turn in), rồi bấm "Nộp bài" (Turn in) lần nữa để xác nhận.');
+  lines.push('- Trạng thái đổi thành "Đã nộp" (Turned in) là xong. Làm Form hoặc viết bài xong mà chưa bấm Nộp bài thì bài vẫn tính là CHƯA NỘP.');
+  lines.push('- Muốn sửa bài sau khi đã nộp: bấm "Huỷ nộp bài" (Unsubmit), sửa xong bấm "Nộp bài" lại.');
   if (plan.note) lines.push('', plan.note);
   return lines.join('\n');
 }

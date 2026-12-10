@@ -396,3 +396,8 @@ Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email
 - Chuyển bài Writing lên web cũng chỉ bắt đầu khi lượt chạy còn ít nhất 2,5 phút (bài để lại sẽ chuyển ở lượt 15 phút sau).
 - Lượt chạy hỏng vì lỗi (VD Google Classroom tạm thời không phản hồi) giờ có dòng "Lượt chạy lỗi" trong Nhật ký, ghi rõ lỗi phía Google hay lỗi khác. Trước đây những lượt này không để lại dòng nào.
 - Lỗi "service is currently unavailable" của Classroom nay được thử lại tự động như các lỗi tạm thời khác.
+
+## 29. Hướng dẫn nộp bài cho học sinh (2026-12-10.2)
+
+- Mô tả bài tập khi **Giao bài** giờ hướng dẫn từng bước bấm, ghi tên nút cả tiếng Việt và tiếng Anh: mở file Writing bằng "Mở bằng Google Tài liệu" và kiểm tra chữ **.DOCX** cạnh tên file; đính kèm ghi âm bằng "Thêm hoặc tạo → Tệp"; bấm "Gửi" cuối Form bằng đúng tài khoản; mục **NỘP BÀI** nhắc bấm "Nộp bài" hai lần và cách "Huỷ nộp bài" để sửa.
+- Chỉ áp dụng cho bài giao từ 10/12; bài đã giao giữ mô tả cũ.

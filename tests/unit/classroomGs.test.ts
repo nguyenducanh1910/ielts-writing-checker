@@ -1307,6 +1307,27 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.timeUp_()).toBe(false);
   });
 
+  it('gives students click-by-click steps in the assignment description', () => {
+    const gs = load({ Utilities: { formatDate: () => '20:00 10/12/2026' } });
+    const text = gs.assignDescription_({
+      due: vm.runInContext('new Date()', gs),
+      skills: ['R', 'W', 'S'],
+      rl: [{ k: 'R', name: 'Reading', total: 40 }],
+      session: 'L28',
+      className: 'K230',
+      writingFile: 'Writing.docx',
+      components: ['Reading', 'Writing Task 2', 'Speaking'],
+    });
+    expect(text).toContain('bấm "Gửi" (Submit)');
+    expect(text).toContain('bấm vào file "Writing.docx" có tên của em');
+    expect(text).toContain('"Mở bằng Google Tài liệu" (Open with Google Docs)');
+    expect(text).toContain('có chữ .DOCX màu xanh');
+    expect(text).toContain('NGAY DƯỚI dòng "TASK 2 – Answer"');
+    expect(text).toContain('"+ Thêm hoặc tạo" (Add or create) → "Tệp" (File)');
+    expect(text).toContain('bấm nút xanh "Nộp bài" (Turn in)');
+    expect(text).toContain('vẫn tính là CHƯA NỘP');
+  });
+
   it('writes a Nhật ký line when a run fails, in plain words', () => {
     const gs = load({ Utilities: { formatDate: () => '20:07' } });
     const logs: string[][] = [];
