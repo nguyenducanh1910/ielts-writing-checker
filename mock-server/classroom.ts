@@ -357,6 +357,7 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
 
   const clientErrors: Json[] = [];
   const uploaded: string[] = [];
+  const speakPrompts: Array<Record<string, unknown> & { id: string }> = [];
   const health = () => ({
     checkedAt: new Date().toISOString(),
     ok: clientErrors.length === 0,
@@ -729,6 +730,36 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         },
       };
     },
+    'speakprompts.list': () => ({ rows: [...speakPrompts].reverse() }),
+    'speakprompts.save': (p) => {
+      const part = String(p.part);
+      const qs =
+        part === 'Part 2'
+          ? [String(p.text).trim()]
+          : String(p.text)
+              .split('\n')
+              .map((l) => l.trim())
+              .filter(Boolean);
+      qs.forEach((q, i) =>
+        speakPrompts.push({
+          id: `Q${speakPrompts.length}${i}`,
+          className: String(p.className),
+          part,
+          question: q,
+          from: new Date().toISOString(),
+          to: '',
+          source: 'Thầy tự ra đề',
+          active: true,
+        }),
+      );
+      return { added: qs.length };
+    },
+    'speakprompts.delete': (p) => {
+      const i = speakPrompts.findIndex((q) => q.id === p.id);
+      if (i >= 0) speakPrompts.splice(i, 1);
+      return { deleted: i >= 0 ? 1 : 0 };
+    },
+    'usage.ping': () => ({ ok: true }),
     'assign.upload': (p) => {
       if (!/^audio\//.test(String(p.mime))) fail('bad_request', 'Chỉ tải được file âm thanh.');
       uploaded.push(String(p.folder));

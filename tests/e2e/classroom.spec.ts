@@ -251,3 +251,17 @@ test('student opens this week’s own practice: redo, speaking and dictation', a
   await page.getByRole('button', { name: 'Chấm', exact: true }).click();
   await expect(page.getByText('Đúng 2/3 từ (67%)')).toBeVisible();
 });
+
+test('teacher adds own Speaking questions for the practice room', async ({ page }) => {
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await page.goto('#/lop/giao-bai');
+  const box = page.getByTestId('speak-prompts');
+  await expect(box.getByText('Chưa có câu hỏi nào')).toBeVisible();
+  await expect(page.getByText(/cho học sinh luyện trước các câu hỏi/)).toBeVisible();
+  await box.getByLabel('Câu hỏi').fill('Do you like cooking?\nWhat did you eat yesterday?');
+  await box.getByRole('button', { name: 'Thêm vào phòng luyện nói' }).click();
+  await expect(box.getByText('Đã thêm 2 câu cho tất cả các lớp.')).toBeVisible();
+  await expect(box.getByRole('cell', { name: 'Do you like cooking?' })).toBeVisible();
+  await box.getByRole('button', { name: 'Xoá' }).first().click();
+  await expect(box.getByRole('button', { name: 'Xoá' })).toHaveCount(1);
+});

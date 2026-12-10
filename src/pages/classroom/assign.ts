@@ -126,6 +126,11 @@ export function assignPage(): Node {
           placeholder: 'Không bắt buộc. Hiện ở cuối phần hướng dẫn trên Classroom.',
         });
         const publish = h('input', { type: 'checkbox', name: 'publish', checked: true });
+        const speakPractice = h('input', {
+          type: 'checkbox',
+          name: 'speakPractice',
+          checked: true,
+        }) as HTMLInputElement;
         // Bài luyện từng phần Writing: chọn phần cần viết cho từng Task (để trống = cả bài)
         const partSel = (n: 1 | 2) =>
           selectEl(
@@ -170,6 +175,7 @@ export function assignPage(): Node {
           dueAt: due.value,
           note: note.value,
           publish: publish.checked,
+          speakPractice: speakPractice.checked,
           writingParts: partsBox.hidden ? {} : { 1: part1.value, 2: part2.value },
         });
         const valid = () => {
@@ -305,14 +311,161 @@ export function assignPage(): Node {
                 publish,
                 ' Đăng ngay cho học sinh (bỏ chọn: tạo bản nháp để bạn xem lại trên Classroom)',
               ),
+              h(
+                'label',
+                { class: 'cl-check' },
+                speakPractice,
+                ' Bài có Speaking: cho học sinh luyện trước các câu hỏi trong phòng luyện nói trên web (tới hạn nộp)',
+              ),
               h('div', { class: 'actions' }, check, create),
               result,
             ),
             h('aside', null, h('h2', null, 'Đã giao gần đây'), historyList(list.rows)),
           ),
+          speakPromptsSection(opt.classes.map((c) => c.name)),
         ];
       },
       'Đang tải…',
     ),
+  );
+}
+
+interface SpeakPrompt {
+  id: string;
+  className: string;
+  part: string;
+  question: string;
+  from: string;
+  to: string;
+  source: string;
+  active: boolean;
+}
+
+const dmy = (iso: string) =>
+  iso ? new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : '';
+
+/** "Đề luyện nói": the teacher's own questions for the Speaking practice room, by class and dates. */
+function speakPromptsSection(classes: string[]): HTMLElement {
+  const listBox = h('div', { 'aria-live': 'polite' });
+  const loadList = async () => {
+    try {
+      const r = await classroom<{ rows: SpeakPrompt[] }>('speakprompts.list');
+      replace(
+        listBox,
+        r.rows.length
+          ? h(
+              'table',
+              { class: 'cl-table' },
+              h(
+                'thead',
+                null,
+                h('tr', null, ...['Lớp', 'Part', 'Câu hỏi', 'Thời gian', 'Nguồn', ''].map((t) => h('th', null, t))),
+              ),
+              h(
+                'tbody',
+                null,
+                ...r.rows.map((q) => {
+                  const del = h('button', { type: 'button', class: 'btn btn-small' }, 'Xoá');
+                  del.addEventListener('click', async () => {
+                    del.disabled = true;
+                    try {
+                      await classroom('speakprompts.delete', { id: q.id });
+                      void loadList();
+                    } catch (err) {
+                      del.disabled = false;
+                      toast(err instanceof Error ? err.message : 'Không xoá được.');
+                    }
+                  });
+                  return h(
+                    'tr',
+                    { class: q.active ? '' : 'cl-muted' },
+                    h('td', null, q.className),
+                    h('td', null, q.part),
+                    h('td', { class: 'cl-pre-line' }, q.question),
+                    h('td', null, `${dmy(q.from)} → ${q.to ? dmy(q.to) : 'không hạn'}`),
+                    h('td', null, q.source),
+                    h('td', null, del),
+                  );
+                }),
+              ),
+            )
+          : h('p', { class: 'hint' }, 'Chưa có câu hỏi nào. Học sinh đang luyện câu forecast.'),
+      );
+    } catch (err) {
+      replace(listBox, errorBox(err));
+    }
+  };
+  const cls = selectEl(
+    'spClass',
+    ['Tất cả', ...classes].map((c) => ({ value: c, label: c === 'Tất cả' ? 'Tất cả các lớp' : c })),
+    'Tất cả',
+  );
+  const part = selectEl(
+    'spPart',
+    ['Part 1', 'Part 2', 'Part 3'].map((p) => ({ value: p, label: p })),
+    'Part 1',
+  );
+  const today = new Date();
+  const iso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const from = h('input', { type: 'date', name: 'spFrom', value: iso(today) }) as HTMLInputElement;
+  const to = h('input', {
+    type: 'date',
+    name: 'spTo',
+    value: iso(new Date(today.getTime() + 7 * 86400e3)),
+  }) as HTMLInputElement;
+  const text = h('textarea', {
+    name: 'spText',
+    rows: 5,
+    placeholder:
+      'Part 1 / Part 3: mỗi dòng 1 câu hỏi.\nPart 2: cả ô là 1 đề, VD:\nDescribe a place you visited recently.\nYou should say: where it is / when you went / what you did\nand explain why you liked it.',
+  }) as HTMLTextAreaElement;
+  const msg = h('div', { 'aria-live': 'polite' });
+  const save = h('button', { type: 'button', class: 'btn btn-primary' }, 'Thêm vào phòng luyện nói');
+  save.addEventListener('click', () => {
+    if (!text.value.trim()) return replace(msg, notice('warning', 'Nhập câu hỏi.'));
+    void busy(save, 'Đang lưu…', async () => {
+      try {
+        const r = await classroom<{ added: number }>('speakprompts.save', {
+          className: cls.value,
+          part: part.value,
+          text: text.value,
+          from: from.value ? `${from.value}T00:00` : '',
+          to: to.value ? `${to.value}T23:59` : '',
+        });
+        text.value = '';
+        replace(msg, notice('success', `Đã thêm ${r.added} câu cho ${cls.value === 'Tất cả' ? 'tất cả các lớp' : 'lớp ' + cls.value}.`));
+        void loadList();
+      } catch (err) {
+        replace(msg, errorBox(err));
+      }
+    });
+  });
+  void loadList();
+  return h(
+    'section',
+    { class: 'card cl-speak-prompts', dataset: { testid: 'speak-prompts' } },
+    h('h2', null, 'Đề luyện nói (phòng luyện nói trên web)'),
+    h(
+      'p',
+      { class: 'hint' },
+      'Học sinh lớp được chọn thấy câu của thầy trước câu forecast, trong khoảng ngày đã chọn. Điểm ở phòng luyện chỉ để tham khảo; mỗi em tối đa 5 lượt chấm/ngày.',
+    ),
+    h(
+      'div',
+      { class: 'grid-2' },
+      field({ label: 'Lớp', control: cls }),
+      field({ label: 'Part', control: part }),
+    ),
+    h(
+      'div',
+      { class: 'grid-2' },
+      field({ label: 'Từ ngày', control: from }),
+      field({ label: 'Đến ngày (để trống: không hạn)', control: to }),
+    ),
+    field({ label: 'Câu hỏi', control: text }),
+    h('div', { class: 'actions' }, save),
+    msg,
+    listBox,
   );
 }

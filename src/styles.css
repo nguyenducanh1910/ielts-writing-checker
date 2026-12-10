@@ -2695,3 +2695,6 @@ a.cl-stat:hover {
 .pr-rec { color: #b42318; font-weight: 600; }
 .pr-miss { color: #b42318; text-decoration: underline; }
 .pr-result { background: #f6f8f7; padding: 0.5rem 0.75rem; border-radius: 6px; margin-top: 0.4rem; }
+.pr-teacher { color: #1d4ed8; }
+.cl-pre-line { white-space: pre-line; }
+.cl-speak-prompts { margin-top: 1.5rem; }

@@ -2899,6 +2899,8 @@ describe('class system code (classroom/Code.gs)', () => {
       p2: [{ topic: 'A trip', q: 'where / when / why' }],
       p3: [],
     });
+    gs.readTable_ = () => ({ rows: [] });
+    gs.teacherSpeakingFor_ = () => [];
     gs.dictationList_ = () => [
       { id: 'd1', topic: 'x', band: '5', words: 30 },
       { id: 'd2', topic: 'y', band: '5', words: 25 },
@@ -2963,5 +2965,36 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(msg).toContain('chưa có chủ đề');
     expect(props.data.PRACTICE_CW_c2).toBe('new-c2');
     expect(gs.postWeeklyPractice_({ weeklyPractice: true, writingAppUrl: 'https://x/' })).toBe(''); // once a week
+  });
+
+  it('splits a Speaking test file into practice questions and filters teacher questions by class and dates', () => {
+    const gs = load();
+    const text = [
+      'IELTS SPEAKING – L29',
+      'Part 1',
+      'Do you work or study?',
+      '2. What do you like about your hometown?',
+      'Part 2',
+      'Describe a book you read recently.',
+      'You should say:',
+      'what it was about',
+      'and explain why you liked it.',
+      'Part 3',
+      'Why do young people read less nowadays?',
+    ].join('\n');
+    const qs = gs.speakingQuestionsFromText_(text);
+    expect(qs.map((q: any) => q.part)).toEqual(['Part 1', 'Part 1', 'Part 2', 'Part 3']);
+    expect(qs[1].question).toBe('What do you like about your hometown?');
+    expect(qs[2].question).toContain('Describe a book you read recently.\nYou should say:');
+    expect(qs[2].question).toContain('and explain why you liked it.');
+
+    const now = Date.UTC(2026, 11, 11);
+    gs.spqRows_ = () => [
+      { id: 'a', className: 'L29', part: 'Part 1', question: 'A?', from: now - 1, to: now + 1 },
+      { id: 'b', className: 'Tất cả', part: 'Part 3', question: 'B?', from: null, to: null },
+      { id: 'c', className: 'L30', part: 'Part 1', question: 'C?', from: null, to: null },
+      { id: 'd', className: 'L29', part: 'Part 1', question: 'D?', from: null, to: now - 10 },
+    ];
+    expect(gs.teacherSpeakingFor_(['L29'], now).map((q: any) => q.id)).toEqual(['a', 'b']);
   });
 });

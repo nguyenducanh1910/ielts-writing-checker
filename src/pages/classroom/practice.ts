@@ -23,7 +23,7 @@ export interface PracticePlan {
     err: string;
     explanation: string;
   }>;
-  speaking?: Array<{ part: string; topic: string; question: string }>;
+  speaking?: Array<{ part: string; topic: string; question: string; teacher?: boolean }>;
   dictation?: Array<{ id: string; topic: string; band: string; words: number }>;
   speakingLeft?: number;
   speakingPerDay?: number;
@@ -132,6 +132,7 @@ function speakCard(
         const res = await classroom<SpeakResult>('me.speak', {
           part: x.part,
           question: x.question,
+          teacher: Boolean(x.teacher),
           mime: blob.type,
           audio: await blobToBase64(blob),
         });
@@ -170,7 +171,12 @@ function speakCard(
   return h(
     'li',
     { class: 'pr-card' },
-    h('div', { class: 'cl-muted' }, `${x.part} · ${x.topic}`),
+    h(
+      'div',
+      { class: 'cl-muted' },
+      x.teacher ? h('b', { class: 'pr-teacher' }, 'Đề thầy ra · ') : null,
+      `${x.part} · ${x.topic}`,
+    ),
     h('p', { class: 'pr-q' }, x.question || x.topic),
     btn,
     out,

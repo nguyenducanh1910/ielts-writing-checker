@@ -656,6 +656,7 @@ export function honoursCard(honours: Overview['honours']): HTMLElement | null {
             area.value = c.text;
             const copy = h('button', { type: 'button', class: 'btn btn-small' }, 'Sao chép');
             copy.addEventListener('click', () => {
+              void classroom('usage.ping', { key: 'honoursCopy' }).catch(() => undefined);
               void navigator.clipboard?.writeText(area.value).then(() => {
                 copy.textContent = 'Đã chép';
                 setTimeout(() => (copy.textContent = 'Sao chép'), 1500);
