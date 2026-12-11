@@ -556,6 +556,14 @@ function overviewContent(
         href: '/lop/bai-nop?view=error',
         tone: t.error ? 'danger' : 'ok',
       }),
+      t.incomplete
+        ? statTile({
+            value: t.incomplete,
+            label: 'HS nộp thiếu',
+            href: '/lop/bai-nop?view=incomplete',
+            hint: 'Đã báo HS; HS sửa file thì tự chấm lại',
+          })
+        : null,
       statTile({
         value: t.approved,
         label: 'Đã duyệt, chờ gửi',

@@ -418,3 +418,10 @@ Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email
 - **Mục "Đề luyện nói"** cuối trang Giao bài: chọn lớp (hoặc tất cả), Part, khoảng ngày, gõ câu hỏi (Part 1/3: mỗi dòng 1 câu; Part 2: cả ô là 1 đề). Danh sách bên dưới có nút Xoá. Dữ liệu ở sheet "Đề luyện nói".
 - Học sinh thấy đủ câu thầy ra trước (ghi "Đề thầy ra", xếp Part 1 → 2 → 3, tối đa 20 câu), sau đó thêm 3 câu forecast (mỗi Part 1 câu, đổi mỗi tuần). Sửa `2026-12-11.1` (trước giới hạn 6 câu, cắt mất Part 3).
 - Hệ thống đếm mức dùng từng tính năng mới mỗi tháng (lượt mở Luyện thêm, lượt luyện nói, chép chính tả, thẻ từ vựng, hội đồng chấm, sao chép vinh danh…) để đề xuất bỏ phần ít dùng.
+
+## 32. "HS nộp thiếu" tách khỏi "Cần kiểm tra tay" (2026-12-11.2)
+
+- Bài HS nộp file nhưng chưa viết một Task / một phần (trạng thái "Bỏ qua: HS chưa viết Task n…") không còn tính là "Cần kiểm tra tay" mà vào ô riêng **HS nộp thiếu** (trang Tổng quan, bộ lọc ở trang Bài nộp). Đây là việc của HS, không phải lỗi hệ thống; HS đã nhận email "Bài nộp còn thiếu".
+- Mỗi lượt chạy, hệ thống xem file bài làm của các bài này (hạn trong 14 ngày qua): nếu file được sửa sau lần chấm (HS huỷ nộp, viết thêm rồi nộp lại, hoặc thầy dán bài vào file) thì tự chấm lại.
+- Các bài này không còn bị xếp lại hàng chờ mỗi lần có bản code mới (trước đây mỗi bản mới lại "Chấm lại 4 bài Writing…" vô ích).
+- 6 bài ngày 11/12 đã kiểm tra từng file: đều thật sự trống phần đó (Khánh Ngọc L26 và Thùy Dung L29: phần Task 2 / Introduction–Overview trống; Huy và Nhi Thảo L31: chỉ viết Task 1; Vương L32: cả hai Task trống).

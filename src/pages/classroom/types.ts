@@ -1,7 +1,16 @@
 // Shapes returned by the class management web app (Code.gs, "WEB PORTAL API").
 
 export type GradeKind =
-  'sent' | 'error' | 'review' | 'approved' | 'web' | 'skipped' | 'graded' | 'waiting' | 'other';
+  | 'sent'
+  | 'error'
+  | 'incomplete'
+  | 'review'
+  | 'approved'
+  | 'web'
+  | 'skipped'
+  | 'graded'
+  | 'waiting'
+  | 'other';
 
 export interface ClassInfo {
   id: string;
@@ -40,6 +49,8 @@ export interface Overview {
     reviewWriting?: number;
     approved: number;
     error: number;
+    /** HS nộp file nhưng chưa viết một Task / phần (older back ends: absent). */
+    incomplete?: number;
     web: number;
   };
   assignments: OverviewAssignment[];
@@ -131,7 +142,14 @@ export interface Submission {
   confident?: boolean;
 }
 
-export type SubmissionView = 'review' | 'approved' | 'error' | 'web' | 'missing' | 'all';
+export type SubmissionView =
+  | 'review'
+  | 'approved'
+  | 'error'
+  | 'incomplete'
+  | 'web'
+  | 'missing'
+  | 'all';
 
 export interface SubmissionList {
   view: SubmissionView;

@@ -756,10 +756,10 @@ describe('class system code (classroom/Code.gs)', () => {
       sh: { getRange: (i: number) => ({ setValues: (v: unknown[][]) => cells.push([i, v[0]]) }) },
     });
     expect(gs.recheckWritingSkips_()).toBe(
-      'Chấm lại 2 bài Writing trước đó không đọc được phần bài làm | Chấm lại 1 bài trước đó bị lỗi "AI không trả kết quả"',
+      'Chấm lại 1 bài Writing trước đó không đọc được phần bài làm | Chấm lại 1 bài trước đó bị lỗi "AI không trả kết quả"',
     );
+    // "HS chưa viết Task" is no longer re-queued on every new version (recheckIncompleteFiles_ waits for a file change)
     expect(cells).toEqual([
-      [2, ['Chờ chấm', '']],
       [3, ['Chờ chấm', '']],
       [6, ['Chờ chấm', '']],
     ]);
@@ -3052,5 +3052,38 @@ describe('class system code (classroom/Code.gs)', () => {
       'P3-3?',
     ]);
     expect(sp.slice(10).map((x: any) => x.question)).toEqual(['F1?', 'F2', 'F3?']);
+  });
+
+  it('keeps "student did not write a task" out of the manual-check list and re-grades when the file changes', () => {
+    const gs = load();
+    expect(
+      gs.pGradeKind_('Bỏ qua: HS chưa viết Task 2 (phần dưới dòng "TASK 2 – Answer" trống)', []),
+    ).toBe('incomplete');
+    expect(gs.pGradeKind_('Lỗi — cần kiểm tra tay: File quá lớn', [])).toBe('error');
+    const S = gs.__.S;
+    const now = Date.now();
+    const D = (ms: number) => vm.runInContext(`new Date(${ms})`, gs);
+    const row = (file: string, gradedAgo: number, dueAgoDays: number) => {
+      const r = new Array(30).fill('');
+      r[S['Trạng thái chấm']] = 'Bỏ qua: HS chưa viết Task 1 (phần bài làm dưới đề trống)';
+      r[S['Chấm lúc']] = D(now - gradedAgo);
+      r[S['Hạn nộp']] = D(now - dueAgoDays * 86400e3);
+      r[S['File IDs']] = file;
+      return r;
+    };
+    const writes: any[] = [];
+    const rows = [row('edited', 3600e3, 1), row('same', 3600e3, 1), row('old', 3600e3, 30)];
+    gs.readTable_ = () => ({
+      rows,
+      sh: { getRange: (i: number) => ({ setValues: (v: any) => writes.push([i, v]) }) },
+    });
+    gs.DriveApp = {
+      getFileById: (id: string) => ({
+        getLastUpdated: () => D(id === 'same' ? now - 7200e3 : now - 60e3),
+      }),
+    };
+    vm.runInContext('DriveApp = this.DriveApp', gs);
+    expect(gs.recheckIncompleteFiles_()).toBe('Chấm lại 1 bài nộp thiếu vì HS đã sửa file');
+    expect(writes).toEqual([[2, [['Chờ chấm', '']]]]);
   });
 });

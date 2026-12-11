@@ -52,6 +52,7 @@ const GRADE: Record<GradeKind, [string, string]> = {
   approved: ['Đã duyệt, chờ gửi', 'info'],
   sent: ['Đã gửi HS', 'success'],
   error: ['Cần kiểm tra tay', 'danger'],
+  incomplete: ['HS nộp thiếu', 'warning'],
   web: ['Chờ chấm trên web', 'info'],
   skipped: ['Bỏ qua', ''],
   graded: ['Đã chấm', 'success'],

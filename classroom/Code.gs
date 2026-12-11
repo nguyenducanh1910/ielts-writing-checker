@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-11.1';
+const CLASSROOM_VERSION = '2026-12-11.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -581,7 +581,7 @@ function gradeSlotJob_() {
       const formCache = {};
       const tm = stepTimer_();
       const a = tm('đồng bộ', () => syncAll_({ activeOnly: true }));
-      const rc = safeStep_('Kiểm tra lại Writing', recheckWritingSkips_);
+      const rc = [safeStep_('Kiểm tra lại Writing', recheckWritingSkips_), safeStep_('Bài nộp thiếu', recheckIncompleteFiles_)].filter(String).join(' | ');
       const b = tm('chấm', () => gradeAll_({ formCache, light: true }));
       p.setProperty('GRADE_OK_AT', new Date().toISOString());
       const d = tm('kết quả R/L', () => safeStep_('Kết quả R/L', () => rlAfterDeadline_({ formCache })));
@@ -717,7 +717,7 @@ function hourlyJob_() {
     const bk = save ? '' : tm('sao lưu', () => safeStep_('Sao lưu', () => backupJob_(false)));
     if (bk) log_('Sao lưu', bk);
     const ar = hour === 2 ? tm('lưu trữ', () => safeStep_('Lưu trữ bài cũ', archiveOldSubmissions_)) : '';
-    const rc = safeStep_('Kiểm tra lại Writing', recheckWritingSkips_);
+    const rc = [safeStep_('Kiểm tra lại Writing', recheckWritingSkips_), safeStep_('Bài nộp thiếu', recheckIncompleteFiles_)].filter(String).join(' | ');
     // Chấm đầy đủ lúc 2h sáng, hoặc khi một khung giờ chấm bị lỡ (trigger không chạy); còn lại chỉ gửi Writing lên web
     const fullGrade = hour === 2 || gradeSlotMissed_();
     const b = tm('chấm', () => gradeAll_({ formCache, light: !deep, webOnly: !fullGrade }));
@@ -7622,7 +7622,9 @@ function pCourses_() {
 function pGradeKind_(gs, r) {
   gs = String(gs || '');
   if (r && r[S['Đã gửi lúc']]) return 'sent';
-  if (/^Lỗi/.test(gs) || /cần kiểm tra/i.test(gs) || /^Bỏ qua: HS chưa viết/.test(gs)) return 'error';
+  // HS nộp file nhưng chưa viết một Task / phần: không phải lỗi hệ thống — HS đã được báo, tự chấm lại khi HS sửa file
+  if (/^Bỏ qua: HS chưa viết/.test(gs)) return 'incomplete';
+  if (/^Lỗi/.test(gs) || /cần kiểm tra/i.test(gs)) return 'error';
   if (/chờ duyệt/.test(gs)) return r && r[S['Duyệt gửi']] === true ? 'approved' : 'review';
   if (/^Đã gửi lên web/.test(gs)) return 'web';
   if (/^Bỏ qua/.test(gs)) return 'skipped';
@@ -7657,7 +7659,7 @@ function portalOverview_() {
   const subs = readTable_(SH.SUB, SUB_HEADERS).rows;
   const now = Date.now();
   // review = tổng; reviewWriting: bài Writing AI chấm (luyện từng phần: Đạt/Gần đạt/Không đạt) · reviewSpeaking: phần còn lại
-  const todo = { review: 0, reviewSpeaking: 0, reviewWriting: 0, approved: 0, error: 0, web: 0 };
+  const todo = { review: 0, reviewSpeaking: 0, reviewWriting: 0, approved: 0, error: 0, web: 0, incomplete: 0 };
   const students = {};
   subs.forEach(r => {
     const k = pGradeKind_(r[S['Trạng thái chấm']], r);
@@ -7705,6 +7707,7 @@ const PORTAL_VIEWS = {
   review: v => v.gradeKind === 'review',
   approved: v => v.gradeKind === 'approved',
   error: v => v.gradeKind === 'error',
+  incomplete: v => v.gradeKind === 'incomplete',
   web: v => v.gradeKind === 'web',
   missing: v => v.status === STATUS.NOT_YET || v.status === STATUS.MISSING,
   all: () => true,
@@ -7887,6 +7890,28 @@ function aiEmptyTries_(status) {
   return m ? Number(m[1]) : 0;
 }
 
+/**
+ * Bài "HS chưa viết Task n" (nộp thiếu): mỗi lượt xem file bài làm có được sửa sau lần chấm không
+ * (HS huỷ nộp, viết thêm, nộp lại; hoặc thầy dán bài vào file). Có sửa → chấm lại. Chỉ bài hạn trong 14 ngày qua.
+ */
+const INCOMPLETE_RECHECK_DAYS = 14;
+function recheckIncompleteFiles_() {
+  const t = readTable_(SH.SUB, SUB_HEADERS);
+  const now = Date.now();
+  let n = 0, looked = 0;
+  t.rows.forEach((r, i) => {
+    if (looked >= 40 || r[S['Đã gửi lúc']]) return;
+    if (!/^Bỏ qua: HS chưa viết/.test(String(r[S['Trạng thái chấm']] || ''))) return;
+    const due = r[S['Hạn nộp']], at = r[S['Chấm lúc']];
+    if (!(at instanceof Date) || (due instanceof Date && now - due.getTime() > INCOMPLETE_RECHECK_DAYS * 86400e3)) return;
+    const ids = String(r[S['File IDs']] || '').split(/[,\s]+/).filter(Boolean);
+    looked++;
+    const changed = ids.some(id => { try { return DriveApp.getFileById(id).getLastUpdated().getTime() > at.getTime() + 60e3; } catch (e) { return false; } });
+    if (changed) { t.sh.getRange(i + 2, S['Trạng thái chấm'] + 1, 1, 2).setValues([['Chờ chấm', '']]); n++; }
+  });
+  return n ? 'Chấm lại ' + n + ' bài nộp thiếu vì HS đã sửa file' : '';
+}
+
 function recheckWritingSkips_() {
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('WRITING_RECHECK_VER') === CLASSROOM_VERSION) return '';
@@ -7895,7 +7920,7 @@ function recheckWritingSkips_() {
   t.rows.forEach((r, i) => {
     if (r[S['Đã gửi lúc']]) return;
     const st = String(r[S['Trạng thái chấm']] || '');
-    const writing = /^Bỏ qua: HS chưa viết Task|^Lỗi: không thấy dòng "TASK/.test(st);
+    const writing = /^Lỗi: không thấy dòng "TASK/.test(st); // "HS chưa viết Task": recheckIncompleteFiles_ lo (chỉ khi file đổi)
     // Bài lỗi "AI không trả kết quả" (bản cũ báo lỗi ngay từ lần đầu): cho chấm lại
     const aiEmpty = /^Lỗi: AI không trả kết quả$|^Lỗi: AI không trả kết quả \(\{/.test(st);
     // Ghi âm quá lớn (>14MB): giờ tải được lên Gemini, chấm lại

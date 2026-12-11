@@ -21,6 +21,7 @@ import { externalLink, gradeBadge, pageHeader, skillShort, submitBadge, viDateTi
 const VIEWS: Array<[SubmissionView, string]> = [
   ['review', 'Chờ duyệt'],
   ['error', 'Cần kiểm tra tay'],
+  ['incomplete', 'HS nộp thiếu'],
   ['approved', 'Đã duyệt'],
   ['web', 'Writing trên web'],
   ['missing', 'Chưa nộp'],
