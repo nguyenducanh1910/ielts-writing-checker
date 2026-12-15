@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-15.1';
+const CLASSROOM_VERSION = '2026-12-16.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -3668,11 +3668,15 @@ function sendToWritingSite_(r, cw, skill, cfg, webCtx) {
   const taskType = writingTaskType_(skill);
   const email = String(r[S['Email']] || '').trim().toLowerCase();
   if (!email) throw new PermanentError('Học sinh không có email trên Classroom');
-  const prompt = writingPromptFor_(cw, skill);
+  let prompt = writingPromptFor_(cw, skill);
   if (prompt.length < 10) throw new PermanentError('Thiếu đề bài: dán đề vào cột "Đề bài cho AI" trong sheet Bài tập');
 
   const essay = writingEssay_(r, cw, skill, cfg, true);
   if (!essay.text) return { status: essay.stop || ('Bỏ qua: ' + essay.note), stamp: true, resubmit: essay.resubmit, missingTask: essay.missingTask };
+
+  // Đề cho HS chọn 1 trong nhiều Topic: chỉ chấm theo đề HS chọn
+  const picked = pickChosenTopic_(prompt, essay);
+  if (picked) prompt = picked.prompt;
 
   const rawTurned = r[S['Nộp lúc']] ? new Date(r[S['Nộp lúc']]) : null;
   const turned = rawTurned && !isNaN(rawTurned.getTime()) ? rawTurned : new Date();
@@ -3693,16 +3697,87 @@ function sendToWritingSite_(r, cw, skill, cfg, webCtx) {
     if (!payload.image) throw new PermanentError('Writing Task 1 cần ảnh biểu đồ PNG/JPG (≤ 5 MB) đính kèm trong bài tập trên Classroom');
   } else {
     payload.topicId = topicIdForWeb_(conn, webCtx, cw[C['Chủ đề Writing']]);
-    payload.essayType = writingTypeId_(taskType, cw[C['Dạng bài Writing']]) || detectWritingType_(taskType, prompt);
+    // Nhiều Topic cho chọn: dạng bài theo đề HS chọn (dạng ghi ở sheet Bài tập là của cả bài tập)
+    payload.essayType = (picked && picked.n ? detectWritingType_(taskType, prompt) : '') ||
+      writingTypeId_(taskType, cw[C['Dạng bài Writing']]) || detectWritingType_(taskType, prompt);
   }
   const data = callWritingApi_(conn, 'portal.essays.import', payload);
+  const notes = [essay.usedAI ? 'Bài viết tay — AI đã chép lại thành văn bản, nên đối chiếu bản gốc khi chấm.' : (essay.note || ''), picked ? picked.note : ''].filter(String);
   return {
     score: '', band: '',
-    summary: essay.usedAI ? 'Bài viết tay — AI đã chép lại thành văn bản, nên đối chiếu bản gốc khi chấm.' : (essay.note || ''),
+    summary: notes.join(' · '),
     docUrl: cfg.writingAppUrl + '#/admin/score/' + data.essayId,
     status: 'Đã gửi lên web — chờ chấm',
     stamp: true,
     usedAI: essay.usedAI,
+  };
+}
+
+// ---- Đề cho HS chọn 1 trong nhiều Topic (16/12) ----
+// "Choose ONE of the topics below… Topic 1 … Topic 2 … Topic chosen (circle): 1 2".
+// Chọn đề theo thứ tự: số HS ghi ở dòng "Topic chosen" → so từ khoá bài viết với từng đề → để AI tự xác định.
+const TOPIC_STOP_ = { that: 1, this: 1, with: 1, they: 1, their: 1, them: 1, there: 1, what: 1, which: 1, have: 1, from: 1, more: 1, most: 1, some: 1,
+  such: 1, than: 1, then: 1, these: 1, those: 1, will: 1, would: 1, should: 1, could: 1, about: 1, other: 1, people: 1, today: 1, agree: 1, disagree: 1,
+  extent: 1, advantages: 1, disadvantages: 1, outweigh: 1, discuss: 1, both: 1, views: 1, give: 1, your: 1, opinion: 1, does: 1, many: 1, also: 1, very: 1 };
+
+/** Tách đề nhiều Topic: {head, tail, items:[{n, text}]} hoặc null (đề thường). */
+function splitTopicChoices_(prompt) {
+  const lines = String(prompt || '').split('\n').map(l => l.trim()).filter(Boolean);
+  const heads = [];
+  lines.forEach((l, i) => { const m = l.match(/^(?:topic|đề)\s*([1-9])\s*[:.)\-–]?\s*(.*)$/i); if (m) heads.push({ i, n: Number(m[1]), rest: m[2] }); });
+  if (heads.length < 2) return null;
+  const isTail = l => /^(give reasons|write at least|topic chosen|you should write)/i.test(l);
+  const items = heads.map((h, k) => {
+    const end = k + 1 < heads.length ? heads[k + 1].i : lines.length;
+    const body = [h.rest].concat(lines.slice(h.i + 1, end)).filter(l => l && !isTail(l));
+    return { n: h.n, text: body.join(' ').trim() };
+  }).filter(x => x.text);
+  if (items.length < 2) return null;
+  const last = heads[heads.length - 1].i;
+  return {
+    head: lines.slice(0, heads[0].i).filter(l => !/choose one|chọn (1|một)/i.test(l)),
+    tail: lines.slice(last + 1).filter(l => isTail(l) && !/^topic chosen/i.test(l)),
+    items,
+  };
+}
+
+/** Số đề HS ghi ở dòng "Topic chosen: 2" (còn cả "1 2" như đề gốc → không biết). */
+function topicChoiceFromParas_(paras) {
+  const line = (paras || []).map(String).filter(l => /topic\s*chosen|đề\s*(đã\s*)?chọn/i.test(l))[0];
+  if (!line) return null;
+  const after = line.replace(/^.*?(topic\s*chosen|chọn)[^:]*:?/i, '').replace(/\(circle\)/i, '');
+  const nums = (after.match(/[1-9]/g) || []).filter((x, i, a) => a.indexOf(x) === i);
+  return nums.length === 1 ? Number(nums[0]) : null;
+}
+
+function topicWords_(s) {
+  const out = {};
+  String(s).toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/)
+    .filter(w => w.length >= 4 && !TOPIC_STOP_[w]).forEach(w => { out[w.replace(/(ies|es|s)$/, '')] = 1; });
+  return out;
+}
+
+/** Đề HS chọn → {n, prompt, note}; không xác định được → prompt dặn AI tự xác định. null nếu đề thường. */
+function pickChosenTopic_(prompt, essay) {
+  const t = splitTopicChoices_(prompt);
+  if (!t) return null;
+  const build = item => t.head.concat([item.text], t.tail).join('\n');
+  let item = essay.choice ? t.items.filter(x => x.n === essay.choice)[0] : null;
+  let how = 'HS ghi ở dòng "Topic chosen"';
+  if (!item) {
+    const ew = topicWords_(essay.text);
+    const scored = t.items.map(x => {
+      const tw = Object.keys(topicWords_(x.text));
+      return { x, score: tw.length ? tw.filter(w => ew[w]).length / tw.length : 0 };
+    }).sort((a, b) => b.score - a.score);
+    if (scored[0].score >= 0.25 && scored[0].score - scored[1].score >= 0.15) { item = scored[0].x; how = 'theo nội dung bài viết'; }
+  }
+  if (item) return { n: item.n, prompt: build(item), note: 'HS chọn Topic ' + item.n + ' (' + how + ')' };
+  return {
+    n: 0,
+    prompt: ['The student was asked to choose ONE of the following topics. Identify the topic the essay answers and assess it ONLY against that topic; do not penalise the student for not answering the other topic(s).']
+      .concat(t.head, t.items.map(x => 'Topic ' + x.n + ': ' + x.text), t.tail).join('\n'),
+    note: 'Đề cho chọn 1 trong ' + t.items.length + ' Topic: chưa rõ HS chọn đề nào, AI tự xác định khi chấm',
   };
 }
 
@@ -3739,14 +3814,15 @@ function writingEssay_(r, cw, skill, cfg, allowOcr) {
       if (w.hasMarkers) {
         sawMarkers = true;
         const ans = task === 1 ? w.task1Answer : w.task2Answer;
-        if (ans && countWords_(ans) >= (writingPartOf_(cw, skill) ? 8 : 20)) return { text: ans };
+        if (ans && countWords_(ans) >= (writingPartOf_(cw, skill) ? 8 : 20)) return { text: ans, choice: topicChoiceFromParas_(paras) };
         // Phần dưới dòng mốc trống nhưng HS viết bài phía trên (ngay dưới đề)
         const above = task === 1 ? w.task1Above : w.task2Above;
         // Đề không có dòng mốc cho Task này (VD Task 1 nhiều biểu đồ, viết ngay dưới mỗi đề): bài nằm dưới dòng hướng dẫn
         const hasMark = task === 1 ? w.mark1 : w.mark2;
         if (hasMark) sawMark = true;
         if (countWords_(above) >= (writingPartOf_(cw, skill) || !hasMark ? 8 : 50)) {
-          return hasMark ? { text: above, note: 'HS viết bài phía trên dòng "TASK ' + task + ' – Answer"' } : { text: above };
+          const choice = topicChoiceFromParas_(paras);
+          return hasMark ? { text: above, note: 'HS viết bài phía trên dòng "TASK ' + task + ' – Answer"', choice } : { text: above, choice };
         }
         continue;
       }

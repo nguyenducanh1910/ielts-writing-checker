@@ -3109,4 +3109,49 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(ok('BS74QG', 'BS7 4QG')).toBe(false); // thầy chưa quyết: giữ như cũ
     expect(ok('barn yard', '(the) (old) barn')).toBe(false);
   });
+
+  it('grades a "choose ONE of the topics" Task 2 only against the topic the student chose', () => {
+    const gs = load();
+    const prompt = [
+      'You should spend about 40 minutes on this task.',
+      'Choose ONE of the topics below and write an essay.',
+      'Topic 1',
+      'Entertainment such as electronic games on portable devices is harmful for individuals and the society they live in. Do you agree or disagree?',
+      'Topic 2',
+      'Most people today communicate through mobile phones and computers, reducing face-to-face interactions. Do the advantages outweigh the disadvantages?',
+      'Give reasons for your answer and include any relevant examples from your own knowledge or experience.',
+      'Write at least 250 words.',
+      'Topic chosen (circle): 1 2',
+    ].join('\n');
+    const t = gs.splitTopicChoices_(prompt);
+    expect(t.items.map((x: any) => x.n)).toEqual([1, 2]);
+    expect(t.items[1].text).toMatch(/^Most people today communicate/);
+
+    expect(gs.topicChoiceFromParas_(['Topic chosen (circle): 1 2'])).toBeNull();
+    expect(gs.topicChoiceFromParas_(['Topic chosen (circle): 2'])).toBe(2);
+    expect(gs.topicChoiceFromParas_(['Topic chosen: Topic 1'])).toBe(1);
+
+    const byLine = gs.pickChosenTopic_(prompt, { text: 'anything', choice: 2 });
+    expect(byLine.n).toBe(2);
+    expect(byLine.prompt).toContain('face-to-face interactions');
+    expect(byLine.prompt).not.toContain('electronic games');
+    expect(byLine.prompt).toContain('Write at least 250 words.');
+    expect(byLine.prompt).not.toMatch(/Choose ONE|Topic chosen/);
+
+    const essay =
+      'Nowadays many young people play electronic games on their phones and portable devices for hours. I agree that this kind of entertainment is harmful for individuals and for society because games are addictive.';
+    const byContent = gs.pickChosenTopic_(prompt, { text: essay, choice: null });
+    expect(byContent.n).toBe(1);
+    expect(byContent.note).toBe('HS chọn Topic 1 (theo nội dung bài viết)');
+
+    const unclear = gs.pickChosenTopic_(prompt, {
+      text: 'I think it is a good thing in general.',
+      choice: null,
+    });
+    expect(unclear.n).toBe(0);
+    expect(unclear.prompt).toMatch(/choose ONE of the following topics/);
+    expect(
+      gs.pickChosenTopic_('Some people think... Discuss both views.', { text: 'x' }),
+    ).toBeNull();
+  });
 });

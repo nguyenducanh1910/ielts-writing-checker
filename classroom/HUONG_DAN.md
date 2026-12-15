@@ -435,3 +435,10 @@ Phát hiện từ báo cáo phân tích đề tuần 07–13/12. Từ bản này
 - Ghi chú bẫy trong ô đáp án ("– sai: standard|student") không còn bị hiểu là đáp án đúng.
 - Mã bưu điện viết liền ("BS74QG") vẫn chưa nhận, chờ thầy quyết.
 Thầy chọn không chấm lại bài đã gửi điểm; bản sửa chỉ áp dụng cho bài chấm từ 15/12.
+
+## 34. Đề Writing cho học sinh chọn 1 trong nhiều Topic (2026-12-16.1)
+
+Đề có dạng "Choose ONE of the topics below… Topic 1 … Topic 2 … Topic chosen (circle): 1 2":
+- Hệ thống xác định đề HS chọn: (1) số HS ghi ở dòng "Topic chosen" (VD gõ "Topic chosen: 2" và xoá số còn lại); (2) nếu không ghi, so từ khoá bài viết với từng đề; (3) nếu vẫn không rõ, dặn AI tự xác định và chỉ chấm theo đề HS đã viết, không trừ điểm vì không viết đề kia.
+- Web Writing chỉ nhận đề HS chọn: chấm, dạng bài (đồng ý/phản đối, ưu/nhược…) và phiếu kết quả đều theo đề đó. Ô Nhận xét tóm tắt ghi "HS chọn Topic n (cách xác định)".
+- Nên dặn HS gõ số đề ở dòng "Topic chosen" (Word không khoanh tròn được).
