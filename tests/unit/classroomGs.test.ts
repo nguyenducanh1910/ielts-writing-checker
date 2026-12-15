@@ -3154,4 +3154,24 @@ describe('class system code (classroom/Code.gs)', () => {
       gs.pickChosenTopic_('Some people think... Discuss both views.', { text: 'x' }),
     ).toBeNull();
   });
+
+  it('skips the Speaking council for a submission whose last run died in the council step', () => {
+    const props = memoryProps({ COUNCIL_TRY_sub9: '1' });
+    const gs = load({ PropertiesService: props.service });
+    let whisper = 0;
+    gs.whisperTimed_ = () => {
+      whisper++;
+      return null;
+    };
+    const res = {
+      criteria: { FC: { band: 7 }, LR: { band: 6 }, GRA: { band: 6 }, P: { band: 6 } },
+    };
+    const audio = [{ inline_data: { mime_type: 'audio/mpeg', data: 'AAAA' } }];
+    expect(gs.speakingCouncil_(res, audio, [], { council: true }, 'sub9')).toBeNull();
+    expect(whisper).toBe(0); // skipped, marker cleared
+    expect(props.data.COUNCIL_TRY_sub9).toBeUndefined();
+    gs.speakingCouncil_(res, audio, [], { council: true }, 'sub9');
+    expect(whisper).toBe(1); // next time it runs again
+    expect(props.data.COUNCIL_TRY_sub9).toBeUndefined(); // cleared after a run that finished
+  });
 });

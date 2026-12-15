@@ -74,6 +74,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
 - **09/12:** lượt nhanh 17h56 và lượt chấm 22h15 bị Google dừng ở 6 phút (22h15: Speaking chấm phiếu chi tiết lâu);
   lượt 20h06 chết vì Classroom "service is currently unavailable" không khớp `TRANSIENT_RE_`. Sửa `2026-12-09.9`,
   `2026-12-10.1`. Xem lịch sử chạy thật ở Apps Script → Thực thi (Nhật ký có thể ghi xong rồi lượt mới bị dừng).
+- **16/12 2h sáng:** lượt đầy đủ 2h bị Google dừng ở bước hội đồng chấm Speaking (Whisper + AI chữ sau khi Gemini đã
+  chấm). Sửa `2026-12-16.2`: `COUNCIL_MIN_LEFT_MS` 150s, `COUNCIL_JUDGE_MIN_LEFT_MS` 75s trước AI chữ, file ghi âm
+  > ~4,5 MB bỏ hội đồng, `COUNCIL_TRY_<submission>`: bài làm lượt chạy chết ở bước hội đồng thì lần sau chỉ Gemini chấm.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

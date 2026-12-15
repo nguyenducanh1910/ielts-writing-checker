@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-16.1';
+const CLASSROOM_VERSION = '2026-12-16.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2082,7 +2082,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
   if (isSpeaking && provider === 'gemini' && !fromTranscript) {
     try {
       setRunStep_('hội đồng chấm: ' + RUN_ROW_);
-      council = speakingCouncil_(res, content.parts.filter(p => p.inline_data && /^audio\//i.test(p.inline_data.mime_type)), task.parts, cfg);
+      council = speakingCouncil_(res, content.parts.filter(p => p.inline_data && /^audio\//i.test(p.inline_data.mime_type)), task.parts, cfg, String(r[S['Submission ID']] || ''));
       if (council) { res.council = council; bumpUsage_(council.flagged ? 'councilFlagged' : 'councilAgreed'); }
     } catch (e) { console.log('Hội đồng chấm lỗi: ' + e.message); council = null; }
   }
@@ -2193,8 +2193,11 @@ function bandNum_(x) { const n = Number(x); return isNaN(n) ? NaN : Math.max(0, 
 // chấm FC/LR/GRA trên bản chép lời. Lệch > 0,5 band: lấy mức giữa và đánh dấu "thầy nên xem".
 // Phát âm (P) chỉ Gemini nghe được nên giữ điểm Gemini.
 const COUNCIL_GAP = 0.5;
-const COUNCIL_MIN_LEFT_MS = 100 * 1000; // còn ít hơn 100 giây trong lượt chạy: bỏ qua hội đồng
-const COUNCIL_MAX_B64 = 10 * 1024 * 1024; // ~7 MB file ghi âm (file lớn hơn: chỉ Gemini)
+// 16/12 2h sáng: lượt chạy bị Google dừng đúng ở bước hội đồng (lượt đầy đủ, ít thời gian còn lại) → nới ngưỡng,
+// kiểm tra lại giờ trước AI chữ, và bài nào đã làm lượt chạy chết ở bước hội đồng thì lần sau chỉ Gemini chấm.
+const COUNCIL_MIN_LEFT_MS = 150 * 1000; // còn ít hơn 150 giây trong lượt chạy: bỏ qua hội đồng
+const COUNCIL_JUDGE_MIN_LEFT_MS = 75 * 1000; // còn ít hơn 75 giây sau Whisper: bỏ AI chữ, chỉ dùng số đo
+const COUNCIL_MAX_B64 = 6 * 1024 * 1024; // ~4,5 MB file ghi âm (file lớn hơn: chỉ Gemini, tránh hết bộ nhớ)
 const FILLER_RE_ = /^(u+h+|u+m+|e+r+|e+r+m+|a+h+|h+m+|m+h*m+)$/i;
 
 /** Whisper (Groq) chép lời kèm mốc thời gian từng từ. null nếu không dùng được. */
@@ -2282,9 +2285,19 @@ function councilTextJudge_(transcript, m, taskText) {
  * Chạy hội đồng trên kết quả của Gemini (sửa res.criteria khi các AI lệch nhau). Trả về tóm tắt để
  * ghi vào Trạng thái chấm và sheet Mẫu Speaking; null khi không chạy được (thiếu khoá, file lớn, hết giờ).
  */
-function speakingCouncil_(res, audioParts, taskParts, cfg) {
+function speakingCouncil_(res, audioParts, taskParts, cfg, rowId) {
   if (!cfg.council || !audioParts.length) return null;
   if (runLeftMs_() < COUNCIL_MIN_LEFT_MS) return null;
+  // Lần trước bài này làm lượt chạy chết ở bước hội đồng: lần này bỏ qua hội đồng
+  const tryKey = rowId ? 'COUNCIL_TRY_' + rowId : '';
+  const props = tryKey ? PropertiesService.getScriptProperties() : null;
+  if (tryKey && props.getProperty(tryKey)) { props.deleteProperty(tryKey); return null; }
+  if (tryKey) props.setProperty(tryKey, '1');
+  try { return speakingCouncilRun_(res, audioParts, taskParts); }
+  finally { if (tryKey) props.deleteProperty(tryKey); }
+}
+
+function speakingCouncilRun_(res, audioParts, taskParts) {
   const clips = [];
   for (let i = 0; i < audioParts.length; i++) {
     const c = whisperTimed_(audioParts[i]);
@@ -2294,7 +2307,7 @@ function speakingCouncil_(res, audioParts, taskParts, cfg) {
   const m = fluencyMetrics_(clips);
   if (!m) return null;
   const taskText = (taskParts || []).map(p => p.text || '').join('\n');
-  const judge = councilTextJudge_(m.transcript, m, taskText);
+  const judge = runLeftMs_() >= COUNCIL_JUDGE_MIN_LEFT_MS ? councilTextJudge_(m.transcript, m, taskText) : null;
   const gem = {};
   ['FC', 'LR', 'GRA', 'P'].forEach(k => { gem[k] = bandNum_(res.criteria && res.criteria[k] && res.criteria[k].band); });
   const metricFC = metricFcBand_(m);

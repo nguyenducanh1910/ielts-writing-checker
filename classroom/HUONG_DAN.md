@@ -442,3 +442,7 @@ Thầy chọn không chấm lại bài đã gửi điểm; bản sửa chỉ áp
 - Hệ thống xác định đề HS chọn: (1) số HS ghi ở dòng "Topic chosen" (VD gõ "Topic chosen: 2" và xoá số còn lại); (2) nếu không ghi, so từ khoá bài viết với từng đề; (3) nếu vẫn không rõ, dặn AI tự xác định và chỉ chấm theo đề HS đã viết, không trừ điểm vì không viết đề kia.
 - Web Writing chỉ nhận đề HS chọn: chấm, dạng bài (đồng ý/phản đối, ưu/nhược…) và phiếu kết quả đều theo đề đó. Ô Nhận xét tóm tắt ghi "HS chọn Topic n (cách xác định)".
 - Nên dặn HS gõ số đề ở dòng "Topic chosen" (Word không khoanh tròn được).
+
+## 35. Hội đồng chấm Speaking an toàn hơn (2026-12-16.2)
+
+Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồng chấm một bài Speaking. Từ bản này: hội đồng chỉ chạy khi lượt còn ≥ 150 giây (AI thứ hai cần còn ≥ 75 giây), bỏ qua với file ghi âm lớn hơn khoảng 4,5 MB, và bài nào từng làm lượt chạy dừng ở bước hội đồng thì lần sau chỉ Gemini chấm (không lặp lại lỗi).
