@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-11.2';
+const CLASSROOM_VERSION = '2026-12-15.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -1864,18 +1864,51 @@ function letterSet_(s) {
   return x.replace(/and/g, ',').split(/[\s,&]+/).filter(String).sort().join(',');
 }
 
+/**
+ * Mọi cách viết đúng của một ô đáp án.
+ * - "a|b": nhiều đáp án; dấu | trong ngoặc là lựa chọn của riêng phần đó: "(a|their) postcard" → a postcard,
+ *   their postcard, postcard.
+ * - Mỗi phần trong ngoặc là tuỳ chọn, kể cả nhiều phần: "(the) (old) barn" → the old barn, old barn, the barn, barn.
+ * - Ghi chú sau "– sai: …" / "- wrong: …" (bẫy) không phải đáp án, bỏ đi.
+ */
+const ANSWER_NOTE_RE_ = /\s*[–—-]+\s*(sai|bẫy|wrong|not|distractors?|trap)\s*:.*$/i;
+function splitTop_(s, sep) {
+  const out = [];
+  let depth = 0, cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    if (c === sep && depth === 0) { out.push(cur); cur = ''; } else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+function expandOptional_(alt) {
+  let forms = [''];
+  const re = /\(([^()]*)\)|[^()]+/g;
+  let m;
+  while ((m = re.exec(alt))) {
+    const choices = m[1] !== undefined ? m[1].split('|').concat(['']) : [m[0]];
+    const next = [];
+    forms.forEach(f => choices.forEach(c => { if (next.length < 64) next.push(f + ' ' + c + ' '); }));
+    forms = next;
+  }
+  return forms;
+}
 function expandVariants_(expected) {
   const out = [];
-  String(expected).split('|').forEach(alt => {
-    const withOpt = alt.replace(/[()]/g, '');
-    const withoutOpt = alt.replace(/\([^)]*\)/g, ' ');
-    [withOpt, withoutOpt].forEach(v => {
+  const text = String(expected).replace(ANSWER_NOTE_RE_, '');
+  splitTop_(text, '|').forEach(alt => {
+    expandOptional_(alt).forEach(v => {
       const n = normAnswer_(v);
       if (n && out.indexOf(n) < 0) out.push(n);
     });
   });
   return out;
 }
+/** Giờ: 7:45 = 7.45 (IDP chấp nhận cả hai). */
+function normTime_(s) { return String(s).replace(/\b(\d{1,2})\s*[:.]\s*(\d{2})\b/g, '$1.$2'); }
 
 // Từ/đơn vị thường in sẵn trong đề (p.m., £, weeks, Building…): HS viết thêm vẫn được chấp nhận
 const PRINTED_WORDS = /(^|\s)(a|an|the|p\.?\s?m\.?|a\.?\s?m\.?|pounds?|dollars?|euros?|pence|weeks?|days?|months?|years?|minutes?|mins?|hours?|building|street|road|room|per cent|percent)(?=\s|$)/g;
@@ -1893,6 +1926,7 @@ function matchAnswer_(given, expected) {
     const v = variants[i];
     if (g === v) return true;
     if (g.replace(/-/g, ' ') === v.replace(/-/g, ' ')) return true;
+    if (normTime_(g) === normTime_(v)) return true;
     const vSet = letterSet_(v);
     if (gSet && vSet && gSet === vSet) return true;
     // Số điện thoại / mã số: chỉ so chữ số (0161 4960 738 = 0161 496 0738)

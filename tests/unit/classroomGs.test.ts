@@ -3086,4 +3086,27 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.recheckIncompleteFiles_()).toBe('Chấm lại 1 bài nộp thiếu vì HS đã sửa file');
     expect(writes).toEqual([[2, [['Chờ chấm', '']]]]);
   });
+
+  it('accepts answers with choices inside brackets, several optional parts, 7:45 times; ignores trap notes', () => {
+    const gs = load();
+    const ok = (given: string, key: string) => gs.matchAnswer_(given, key);
+    expect(ok('postcard', '(a|their) postcard')).toBe(true);
+    expect(ok('their postcard', '(a|their) postcard')).toBe(true);
+    expect(ok('a postcard', '(a|their) postcard')).toBe(true);
+    expect(ok('OLD BARN', '(the) (old) barn')).toBe(true);
+    expect(ok('the barn', '(the) (old) barn')).toBe(true);
+    expect(ok('7:45', '7.45|quarter to eight')).toBe(true);
+    expect(ok('quarter to eight', '7.45|quarter to eight')).toBe(true);
+    expect(ok('5:30', '5.30|half past five')).toBe(true);
+    expect(ok('student', 'off-peak|off-peak (membership) – sai: standard|student')).toBe(false);
+    expect(
+      ok('off-peak membership', 'off-peak|off-peak (membership) – sai: standard|student'),
+    ).toBe(true);
+    expect(ok('20', '34 (pounds)|34 – sai: 42|20')).toBe(false);
+    expect(ok('34', '34 (pounds)|34 – sai: 42|20')).toBe(true);
+    expect(ok('location', 'place|location – sai: time')).toBe(true);
+    expect(ok('time', 'place|location – sai: time')).toBe(false);
+    expect(ok('BS74QG', 'BS7 4QG')).toBe(false); // thầy chưa quyết: giữ như cũ
+    expect(ok('barn yard', '(the) (old) barn')).toBe(false);
+  });
 });

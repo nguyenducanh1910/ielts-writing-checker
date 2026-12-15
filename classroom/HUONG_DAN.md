@@ -425,3 +425,13 @@ Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email
 - Mỗi lượt chạy, hệ thống xem file bài làm của các bài này (hạn trong 14 ngày qua): nếu file được sửa sau lần chấm (HS huỷ nộp, viết thêm rồi nộp lại, hoặc thầy dán bài vào file) thì tự chấm lại.
 - Các bài này không còn bị xếp lại hàng chờ mỗi lần có bản code mới (trước đây mỗi bản mới lại "Chấm lại 4 bài Writing…" vô ích).
 - 6 bài ngày 11/12 đã kiểm tra từng file: đều thật sự trống phần đó (Khánh Ngọc L26 và Thùy Dung L29: phần Task 2 / Introduction–Overview trống; Huy và Nhi Thảo L31: chỉ viết Task 1; Vương L32: cả hai Task trống).
+
+## 33. Sửa cách đọc đáp án Listening/Reading (2026-12-15.1)
+
+Phát hiện từ báo cáo phân tích đề tuần 07–13/12. Từ bản này, bài chấm mới:
+- "(a|their) postcard": dấu | trong ngoặc là lựa chọn của phần đó → nhận "postcard", "a postcard", "their postcard" (trước đây chấm sai "postcard").
+- Nhiều phần trong ngoặc đều tuỳ chọn: "(the) (old) barn" nhận "old barn", "the barn", "barn"…
+- Giờ "7:45" = "7.45" (IDP chấp nhận cả hai).
+- Ghi chú bẫy trong ô đáp án ("– sai: standard|student") không còn bị hiểu là đáp án đúng.
+- Mã bưu điện viết liền ("BS74QG") vẫn chưa nhận, chờ thầy quyết.
+Thầy chọn không chấm lại bài đã gửi điểm; bản sửa chỉ áp dụng cho bài chấm từ 15/12.
