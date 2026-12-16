@@ -3216,3 +3216,20 @@ describe('Speaking result whose criteria came back as text (17/12)', () => {
     expect(old.overall).toBe(5.5);
   });
 });
+
+describe('Speaking when Gemini is overloaded (17/12)', () => {
+  it('joins the Whisper transcripts of every recording, or gives up if one is missing', () => {
+    const gs = load();
+    const texts = ['I live in Hanoi.', 'I like football.'];
+    let n = 0;
+    gs.setRunStep_ = () => undefined;
+    gs.whisperTimed_ = () => ({ text: texts[n++] });
+    const audio = (i: number) => ({ inline_data: { mime_type: 'audio/wav', data: String(i) } });
+    expect(gs.whisperTranscript_([{ text: 'q' }, audio(1), audio(2)])).toBe(
+      '[Recording 1] I live in Hanoi.\n[Recording 2] I like football.',
+    );
+    gs.whisperTimed_ = () => null;
+    expect(gs.whisperTranscript_([audio(1)])).toBe('');
+    expect(gs.whisperTranscript_([{ text: 'no audio' }])).toBe('');
+  });
+});

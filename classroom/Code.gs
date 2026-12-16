@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-17.1';
+const CLASSROOM_VERSION = '2026-12-17.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2052,9 +2052,11 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
   try {
     res = callGemini_(parts, cfg);
   } catch (e) {
-    // AI không trả lời được với file ghi âm: bước 1 chép lời (nhớ 6 giờ), bước 2 chấm từ bản chép lời
-    if (!(isSpeaking && e instanceof AiEmptyError)) throw e;
-    const tr = speakingTranscript_(r, content.parts, cfg);
+    // AI không trả lời được với file ghi âm: bước 1 chép lời (nhớ 6 giờ), bước 2 chấm từ bản chép lời.
+    // Gemini quá tải / hết hạn mức (17/12, đêm chấm Final Test K232): chép lời bằng Whisper (Groq), AI dự phòng chấm
+    const geminiOut = e instanceof OverloadError || e instanceof QuotaError;
+    if (!(isSpeaking && (e instanceof AiEmptyError || geminiOut))) throw e;
+    const tr = (geminiOut ? '' : speakingTranscript_(r, content.parts, cfg)) || whisperTranscript_(content.parts);
     if (!tr) throw e;
     const textParts = [{ text: prompt + '\nNOTE: only a transcript is available (no audio). Estimate Pronunciation (P) conservatively from the transcript and say so in its comment.' }]
       .concat(task.parts.length ? task.parts : [{ text: '(Không có đề bài — hãy suy luận đề từ bài làm.)' }])
@@ -2221,6 +2223,20 @@ function whisperTimed_(part) {
     return null;
   }
   try { return JSON.parse(resp.getContentText()); } catch (e) { return null; }
+}
+
+/** Bản chép lời Whisper của mọi file ghi âm (theo thứ tự nộp); '' nếu không chép được file nào. */
+function whisperTranscript_(parts) {
+  const audio = (parts || []).filter(p => p && p.inline_data && /^audio\//i.test(p.inline_data.mime_type));
+  if (!audio.length) return '';
+  const texts = [];
+  for (let i = 0; i < audio.length; i++) {
+    setRunStep_('chép lời Whisper ' + (i + 1) + '/' + audio.length + ': ' + RUN_ROW_);
+    const j = whisperTimed_(audio[i]);
+    if (!j) return ''; // thiếu một file thì bản chép lời không đủ để chấm
+    texts.push('[Recording ' + (i + 1) + '] ' + String(j.text || '').trim());
+  }
+  return texts.join('\n');
 }
 
 /** Chỉ số trôi chảy từ các từ có mốc thời gian (nhiều file ghi âm: cộng dồn). */
