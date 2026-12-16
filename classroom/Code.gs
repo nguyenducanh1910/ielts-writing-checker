@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-16.2';
+const CLASSROOM_VERSION = '2026-12-17.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2089,6 +2089,8 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
   const critBands = crit.map(c => res.criteria && res.criteria[c] ? Number(res.criteria[c].band) : NaN);
   const overall = critBands.every(b => !isNaN(b)) ? roundIelts_(critBands.reduce((a, b) => a + b, 0) / 4) : Number(res.overall_band) || '';
   const critStr = crit.map((c, k) => c + ' ' + (isNaN(critBands[k]) ? '?' : critBands[k])).join(', ');
+  // Kết quả không có band (AI trả sai dạng): không ghi "Đã chấm", chấm lại ở lượt sau (tối đa AI_EMPTY_MAX_ lần)
+  if (overall === '') throw new AiEmptyError('AI trả kết quả thiếu điểm, sẽ chấm lại lần sau');
   if (fromTranscript) res.summary = '[Chấm từ bản chép lời — điểm Phát âm (P) chỉ là ước lượng, nên nghe lại file ghi âm.] ' + (res.summary || '');
   const docUrl = writeFeedbackDoc_(r, skill, crit, res, overall, cfg);
   if (isSpeaking) { try { recordSpeakingAi_(r, critBands, overall, res.transcript, council); } catch (e) { /* bỏ qua */ } }
@@ -2343,7 +2345,10 @@ function applySubBands_(res) {
   res.criteria = res.criteria || {};
   Object.keys(SPK_SUBS_).forEach(c => {
     const v = SPK_SUBS_[c].map(s => bandNum_((res.sub[s[0]] || {}).band)).filter(n => !isNaN(n));
-    res.criteria[c] = res.criteria[c] || {};
+    // AI dự phòng đôi khi trả "FC": "nhận xét…" (chữ) thay vì { comment }: gán band vào chữ thì mất (17/12: bài
+    // Vương, Trường SPEAKING FINAL TEST K232 có nhận xét mà không có band)
+    const cur = res.criteria[c];
+    res.criteria[c] = typeof cur === 'string' ? { comment: cur } : (cur && typeof cur === 'object' ? cur : {});
     if (v.length) res.criteria[c].band = floorHalf_(v.reduce((a, b) => a + b, 0) / v.length);
   });
   return res;
@@ -2383,8 +2388,22 @@ function loadSpeakingData_(r) {
   if (String(r[S['Kỹ năng']]) !== 'Speaking' || !r[S['Submission ID']]) return null;
   const id = PropertiesService.getScriptProperties().getProperty(spkDataKey_(r));
   if (!id) return null;
-  try { const d = JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString()); return isDetailedSpeaking_(d) ? d : null; }
+  try {
+    const d = JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString());
+    if (!isDetailedSpeaking_(d)) return null;
+    return repairSpeakingData_(d);
+  }
   catch (e) { return null; }
+}
+
+/** Dữ liệu lưu trước bản 2026-12-17.1 có tiêu chí dạng chữ, không có band: tính lại band từ tiêu chí thành phần. */
+function repairSpeakingData_(d) {
+  const crit = Object.keys(SPK_SUBS_);
+  if (crit.every(c => d.criteria && d.criteria[c] && typeof d.criteria[c] === 'object' && !isNaN(bandNum_(d.criteria[c].band)))) return d;
+  applySubBands_(d);
+  const b = crit.map(c => bandNum_((d.criteria[c] || {}).band));
+  if ((d.overall === '' || d.overall === undefined || d.overall === null) && b.every(x => !isNaN(x))) d.overall = roundIelts_(b.reduce((a, x) => a + x, 0) / 4);
+  return d;
 }
 
 // ---- Dựng HTML (dùng chung cho phiếu PDF và email) ----
@@ -7119,6 +7138,8 @@ function autoApproveOverdue_() {
   t.rows.forEach((r, i) => {
     if (r[S['Duyệt gửi']] === true || r[S['Đã gửi lúc']] || !r[S['Email']]) return;
     if (!/chờ duyệt/.test(String(r[S['Trạng thái chấm']] || ''))) return;
+    // Bài AI chấm mà không có band (kết quả lỗi): thầy xem, không tự gửi (17/12: bài Vương bị tự gửi khi thiếu band)
+    if (r[S['Band']] === '' || r[S['Band']] === null || r[S['Band']] === undefined) return;
     const at = r[S['Chấm lúc']];
     const ms = at instanceof Date ? at.getTime() : Date.parse(at);
     if (!ms || isNaN(ms) || ms > cutoff || ms < since) return;

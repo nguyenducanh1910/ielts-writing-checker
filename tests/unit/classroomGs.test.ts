@@ -1851,10 +1851,14 @@ describe('class system code (classroom/Code.gs)', () => {
       r[S['Trạng thái chấm']] = status;
       r[S['Chấm lúc']] = vm.runInContext(`new Date(${Date.now() - hoursAgo * hour})`, gs);
       r[S['Duyệt gửi']] = approved;
+      r[S['Band']] = 5.5;
       return r;
     };
+    const noBand = mk('noband', 30, 'Đã chấm (AI) — chờ duyệt');
+    noBand[S['Band']] = ''; // AI result without a band: the teacher looks first (17/12)
     const rows = [
       mk('old', 30, 'Đã chấm (AI) — chờ duyệt'),
+      noBand,
       mk('fresh', 3, 'Đã chấm (AI) — chờ duyệt'),
       mk('check', 30, 'Lỗi — cần kiểm tra tay: file hỏng'),
       mk('done', 30, 'Đã chấm (AI) — chờ duyệt', true),
@@ -3173,5 +3177,42 @@ describe('class system code (classroom/Code.gs)', () => {
     gs.speakingCouncil_(res, audio, [], { council: true }, 'sub9');
     expect(whisper).toBe(1); // next time it runs again
     expect(props.data.COUNCIL_TRY_sub9).toBeUndefined(); // cleared after a run that finished
+  });
+});
+
+describe('Speaking result whose criteria came back as text (17/12)', () => {
+  it('still gets bands from the sub-criteria, also for data saved before the fix', () => {
+    const gs = load();
+    const sub = {
+      pauses: { band: 6 },
+      micro_pauses: { band: 5.5 },
+      linkers: { band: 6 },
+      development: { band: 6 },
+      lex_range: { band: 5.5 },
+      less_common: { band: 5 },
+      gram_range: { band: 6 },
+      accuracy: { band: 5.5 },
+      mispronunciation: { band: 5.5 },
+      endings: { band: 5.5 },
+    };
+    const res = gs.applySubBands_({
+      sub,
+      criteria: { FC: 'nói dài', LR: 'từ cơ bản', GRA: 'x', P: 'y' },
+    });
+    expect(res.criteria.FC).toEqual({ comment: 'nói dài', band: 5.5 });
+    expect(res.criteria.LR.band).toBe(5);
+    const old = gs.repairSpeakingData_({
+      sub,
+      criteria: { FC: 'a', LR: 'b', GRA: 'c', P: 'd' },
+      answers: [{}],
+      overall: '',
+    });
+    expect([
+      old.criteria.FC.band,
+      old.criteria.LR.band,
+      old.criteria.GRA.band,
+      old.criteria.P.band,
+    ]).toEqual([5.5, 5, 5.5, 5.5]);
+    expect(old.overall).toBe(5.5);
   });
 });
