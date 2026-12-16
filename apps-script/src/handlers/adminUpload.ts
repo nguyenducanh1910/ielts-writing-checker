@@ -9,6 +9,8 @@ import { saveUploadedImage } from '../drive';
 import type { ActionDef } from '../router';
 import { Reader } from '../validate';
 import { finalizeSubmission } from './essays';
+import { pickTopic } from '../../../shared/topicCheck';
+import { essayFlags, setHold } from '../essayChecks';
 
 function createEssay(ctx: Ctx, payload: unknown) {
   const r = new Reader(payload);
@@ -41,6 +43,8 @@ function createEssay(ctx: Ctx, payload: unknown) {
   const prompt = r.str('prompt', { max: LIMITS.prompt, min: 10 });
   const body = r.str('body', { max: LIMITS.body, trim: false });
   const testDate = r.date('testDate', true);
+  // Results of this essay are sent by the teacher, never automatically (e.g. a final test).
+  const holdAutoSend = r.has('holdAutoSend') ? r.bool('holdAutoSend') : false;
   if (body && countWords(body) === 0) r.addError('body', 'The essay is empty');
   const imageR = r.object('image', true);
   let image: { base64: string; mimeType: string; name: string } | null = null;
@@ -59,6 +63,9 @@ function createEssay(ctx: Ctx, payload: unknown) {
   }
   if (taskType === 'task2' && image) r.addError('image', 'Task 2 essays do not have an image');
   r.done();
+  // "Choose ONE of the topics": keep only the topic this essay answers.
+  const choice = taskType === 'task2' ? pickTopic(body, prompt) : null;
+  const finalPrompt = choice ? choice.prompt.slice(0, LIMITS.prompt) : prompt;
 
   let ownerId = studentId;
   if (newStudent) {
@@ -90,7 +97,7 @@ function createEssay(ctx: Ctx, payload: unknown) {
     paste_attempts: 0,
     task_type: taskType,
     ...categoryColumns(category),
-    prompt,
+    prompt: finalPrompt,
     body,
     word_count: countWords(body),
     image_file_id: image ? saveUploadedImage(ctx, image) : '',
@@ -104,8 +111,12 @@ function createEssay(ctx: Ctx, payload: unknown) {
     source: 'admin',
   });
   const submitted = finalizeSubmission(ctx, essay, { autoSubmitted: false });
+  if (holdAutoSend) setHold(ctx, submitted.id, true);
+  const warnings = (essayFlags(ctx, [submitted]).get(submitted.id) ?? []).map((f) => f.text);
   return {
     essayId: submitted.id,
+    topicNote: choice ? choice.note : null,
+    warnings,
     studentId: ownerId,
     driveStatus: submitted.drive_sync_status,
   };

@@ -125,6 +125,12 @@ export function addEssayPage(): Node {
           hint: 'Required for Task 1 Academic.',
         });
         const testDate = h('input', { type: 'date', name: 'testDate' });
+        // Kept across essays of the same set (e.g. a final test the teacher sends herself).
+        const holdBox = h('input', {
+          type: 'checkbox',
+          id: 'hold-auto-send',
+          name: 'holdAutoSend',
+        });
         const fileInput = h('input', { type: 'file', name: 'file', accept: '.txt,.docx' });
         const fileStatus = h('p', { class: 'hint', 'aria-live': 'polite' });
         const body = h('textarea', {
@@ -221,6 +227,17 @@ export function addEssayPage(): Node {
           field({ label: 'Task prompt', control: prompt, name: 'prompt' }),
           imageField,
           field({ label: 'Date written (optional)', control: testDate, name: 'testDate' }),
+          h(
+            'div',
+            { class: 'field checkbox' },
+            holdBox,
+            ' ',
+            h(
+              'label',
+              { for: 'hold-auto-send' },
+              'Do not send the result automatically (I will send it myself, e.g. a final test)',
+            ),
+          ),
           field({
             label: 'Load the essay from a file (optional)',
             control: fileInput,
@@ -254,28 +271,52 @@ export function addEssayPage(): Node {
           const button = next === 'another' ? anotherBtn : scoreBtn;
           void busy(button, 'Saving to Drive…', async () => {
             try {
-              const res = await api<{ essayId: string; studentId: string; driveStatus: string }>(
-                'admin.essays.create',
-                {
-                  studentId: isNew ? undefined : studentSel.value,
-                  newStudent: isNew
-                    ? {
-                        name: newName.value,
-                        email: newEmail.value || undefined,
-                        classId: newClass.value || undefined,
-                      }
-                    : undefined,
-                  taskType: taskSel.value,
-                  ...category.values(),
-                  prompt: prompt.value,
-                  body: body.value,
-                  testDate: testDate.value || undefined,
-                  image: taskSel.value === 'task1_academic' ? (image ?? undefined) : undefined,
-                },
-              );
+              const res = await api<{
+                essayId: string;
+                studentId: string;
+                driveStatus: string;
+                topicNote?: string | null;
+                warnings?: string[];
+              }>('admin.essays.create', {
+                studentId: isNew ? undefined : studentSel.value,
+                newStudent: isNew
+                  ? {
+                      name: newName.value,
+                      email: newEmail.value || undefined,
+                      classId: newClass.value || undefined,
+                    }
+                  : undefined,
+                taskType: taskSel.value,
+                ...category.values(),
+                prompt: prompt.value,
+                body: body.value,
+                testDate: testDate.value || undefined,
+                holdAutoSend: holdBox.checked || undefined,
+                image: taskSel.value === 'task1_academic' ? (image ?? undefined) : undefined,
+              });
               dirty = false;
               const driveNote =
-                res.driveStatus === 'ok' ? '' : ' Drive copy failed; retry it from the queue.';
+                (res.driveStatus === 'ok' ? '' : ' Drive copy failed; retry it from the queue.') +
+                (res.topicNote ? ` Prompt kept: ${res.topicNote}.` : '');
+              const warnings = res.warnings ?? [];
+              if (warnings.length) {
+                // Wrong topic, another student's text or entered twice: stop here so it can be fixed.
+                replace(
+                  status,
+                  notice(
+                    'warning',
+                    h('strong', null, 'Essay added, but please check it: '),
+                    warnings.join(' · '),
+                    '. It will not be sent automatically. ',
+                    link(`/admin/score/${res.essayId}`, 'Open it'),
+                  ),
+                );
+                if (next === 'another') {
+                  body.value = '';
+                  updateWords();
+                }
+                return;
+              }
               if (next === 'score') {
                 toast(`Essay added.${driveNote}`);
                 navigate(`/admin/score/${res.essayId}`);

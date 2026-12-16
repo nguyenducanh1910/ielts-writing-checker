@@ -1108,10 +1108,42 @@ function buildScoring(
     });
   });
 
+  // Results the teacher sends herself (e.g. a final test): never sent automatically.
+  const held = Boolean(data.essay.autoSendHeld);
+  const holdBtn =
+    essay.status === 'scored' || withdrawn
+      ? null
+      : h(
+          'button',
+          { type: 'button', class: 'btn' },
+          held ? 'Cho phép tự gửi lại' : 'Không tự gửi (tôi tự gửi)',
+        );
+  holdBtn?.addEventListener('click', () => {
+    void busy(holdBtn, 'Đang lưu…', async () => {
+      try {
+        await api('admin.essays.autoSendHold', { essayId: essay.id, hold: !held });
+        toast(held ? 'Bài này sẽ tự gửi như bình thường.' : 'Bài này sẽ không tự gửi.');
+        reload();
+      } catch (err) {
+        replace(withdrawStatus, errorBox(err));
+      }
+    });
+  });
+  const flags = data.essay.flags ?? [];
+
   const formPanel = h(
     'section',
     { 'aria-labelledby': 'form-heading' },
     h('h2', { id: 'form-heading' }, 'Score'),
+    flags.length
+      ? notice(
+          'warning',
+          h('strong', null, 'Kiểm tra bài này trước khi gửi: '),
+          flags.join(' · '),
+          '. Hệ thống không tự gửi bài có cảnh báo.',
+        )
+      : null,
+    held && !flags.length ? notice('info', 'Bài này không tự gửi: thầy gửi khi đã duyệt.') : null,
     withdrawn
       ? notice(
           'warning',
@@ -1150,7 +1182,7 @@ function buildScoring(
         )
       : null,
     h('div', { class: 'actions sticky-actions' }, saveBtn, submitBtn),
-    withdrawBtn ? h('div', { class: 'actions' }, withdrawBtn) : null,
+    withdrawBtn || holdBtn ? h('div', { class: 'actions' }, holdBtn, withdrawBtn) : null,
     withdrawStatus,
     formStatus,
     emailEventsBox(data, reload),

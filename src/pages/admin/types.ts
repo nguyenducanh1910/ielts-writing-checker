@@ -21,6 +21,10 @@ export interface QueueItem {
   overTime: boolean;
   pasteAttempts: number;
   uploadedByAdmin: boolean;
+  /** Things to check before sending (wrong prompt, another student's text, entered twice…). */
+  flags?: string[];
+  /** The teacher keeps this result from being sent automatically. */
+  autoSendHeld?: boolean;
   /** Scored essays only. */
   activity: ResultActivity | null;
   /** Latest automatic scoring run (Gemini), if any. */
@@ -135,6 +139,10 @@ export interface AdminEssayResponse {
     queueStatus: string;
     /** Taken out of the marking queue by the teacher (not scored). */
     withdrawnAt?: string | null;
+    /** Things to check before sending (wrong prompt, another student's text, entered twice…). */
+    flags?: string[];
+    /** The teacher keeps this result from being sent automatically. */
+    autoSendHeld?: boolean;
   };
   student: { id: string; name: string; email: string; className: string } | null;
   assignment: { id: string; title: string } | null;

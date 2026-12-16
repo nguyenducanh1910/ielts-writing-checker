@@ -18,6 +18,7 @@ import { bool, type Ctx, type EssayRow, num, parseJson } from './context';
 import { queueAutoDraft } from './aiScoring';
 import { saveScore } from './handlers/scoring';
 import { cleanUpgrade, placeUpgrades, type UpgradeData } from '../../shared/upgrade';
+import { essayFlags, isHeld } from './essayChecks';
 
 export const DEFAULT_AUTO_SEND_HOURS = 24;
 /** At most this many results per hourly run (Gmail quota and the 6-minute limit). */
@@ -207,7 +208,7 @@ export function approveMany(ctx: Ctx, essayIds: string[]) {
  */
 export function autoSendOverdue(ctx: Ctx) {
   const hours = autoSendHours(ctx);
-  const out = { sent: 0, queuedAi: 0, failed: 0, hours };
+  const out = { sent: 0, queuedAi: 0, failed: 0, held: 0, hours };
   if (hours <= 0) return out;
   const cutoff = ctx.now.getTime() - hours * 3600000;
   // Only essays submitted after the rule was first switched on: an old backlog is not sent at once.
@@ -229,8 +230,15 @@ export function autoSendOverdue(ctx: Ctx) {
     )
     .sort((a, b) => a.submitted_at.localeCompare(b.submitted_at));
   const hasJobs = Boolean(ctx.svc.spreadsheet.getSheetByName('AiJobs'));
+  // Held by the teacher, or flagged (wrong prompt, another student's text, entered twice, AI says
+  // off topic): the teacher looks and sends these.
+  const flags = waiting.length ? essayFlags(ctx, waiting) : new Map();
   for (const essay of waiting) {
     if (out.sent >= PER_RUN) break;
+    if (isHeld(ctx, essay.id) || flags.has(essay.id)) {
+      out.held++;
+      continue;
+    }
     const { form, saved } = resultForm(ctx, essay);
     if (!form) {
       // No AI result yet: ask Gemini (not while a job waits, failed in the last 6 h or just finished).

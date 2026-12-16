@@ -374,6 +374,10 @@ function queueRow(item: QueueItem, reload: () => void, next: string): Child[] {
       item.isRewrite ? [' ', badge('Rewrite', 'info')] : null,
       item.uploadedByAdmin ? [' ', badge('Uploaded by teacher')] : null,
       item.assignmentTitle ? [' ', badge(item.assignmentTitle)] : null,
+      item.autoSendHeld ? [' ', badge('Not sent automatically', 'info')] : null,
+      (item.flags ?? []).length
+        ? [h('br'), ...(item.flags ?? []).map((f) => [badge(`⚠ ${f}`, 'warning'), ' '])]
+        : null,
       item.classAssignment
         ? [
             h('br'),

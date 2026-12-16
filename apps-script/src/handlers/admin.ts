@@ -12,6 +12,7 @@ import {
   type TaskType,
 } from '../../../shared/constants';
 import { placeExcerpts } from '../../../shared/excerpt';
+import { essayFlags, isHeld, setHold } from '../essayChecks';
 import { PROMPT_KEY_RE, promptKey, promptLabel } from '../../../shared/promptKey';
 import { latestJobs } from '../aiScoring';
 import { approveMany, previewOverall } from '../autoSend';
@@ -165,7 +166,7 @@ function queue(ctx: Ctx, payload: unknown) {
   const assignments = new Map(ctx.db.all('Assignments').map((a) => [a.id, a]));
   const keys = promptKeys(ctx);
   const ai = latestJobs(ctx);
-  const items = ctx.db
+  const listed = ctx.db
     .find('Essays', (e) => {
       if (e.status === 'draft') return false;
       if (e.withdrawn_at && e.status !== 'scored') return false;
@@ -179,30 +180,36 @@ function queue(ctx: Ctx, payload: unknown) {
       return true;
     })
     .map((e) => ({ essay: e, qs: queueStatus(ctx, e) }))
-    .filter((x) => !effStatus || effStatus === 'all' || x.qs === effStatus)
-    .map(({ essay: e, qs }) => ({
-      id: e.id,
-      studentId: e.student_id,
-      studentName: users.get(e.student_id)?.name ?? '(deleted)',
-      taskType: e.task_type,
-      mode: e.mode,
-      topic: essayLabel(ctx, e),
-      submittedAt: e.submitted_at,
-      scoredAt: e.scored_at || null,
-      wordCount: num(e.word_count) ?? 0,
-      queueStatus: qs,
-      isRewrite: Boolean(e.parent_essay_id),
-      uploadedByAdmin: e.source === 'admin',
-      assignmentId: e.assignment_id || null,
-      assignmentTitle: assignments.get(e.assignment_id)?.title ?? null,
-      overTime: bool(e.over_time),
-      pasteAttempts: num(e.paste_attempts) ?? 0,
-      activity: qs === 'scored' ? resultActivity(ctx, e) : null,
-      ai: ai.get(e.id) ?? null,
-      score: queueScore(ctx, e, qs),
-      classLabel: linkOf(e.id)?.class_label || null,
-      classAssignment: linkOf(e.id)?.assignment || null,
-    }));
+    .filter((x) => !effStatus || effStatus === 'all' || x.qs === effStatus);
+  const flagged = essayFlags(
+    ctx,
+    listed.filter((x) => x.qs !== 'scored').map((x) => x.essay),
+  );
+  const items = listed.map(({ essay: e, qs }) => ({
+    flags: (flagged.get(e.id) ?? []).map((f) => f.text),
+    autoSendHeld: qs !== 'scored' && isHeld(ctx, e.id),
+    id: e.id,
+    studentId: e.student_id,
+    studentName: users.get(e.student_id)?.name ?? '(deleted)',
+    taskType: e.task_type,
+    mode: e.mode,
+    topic: essayLabel(ctx, e),
+    submittedAt: e.submitted_at,
+    scoredAt: e.scored_at || null,
+    wordCount: num(e.word_count) ?? 0,
+    queueStatus: qs,
+    isRewrite: Boolean(e.parent_essay_id),
+    uploadedByAdmin: e.source === 'admin',
+    assignmentId: e.assignment_id || null,
+    assignmentTitle: assignments.get(e.assignment_id)?.title ?? null,
+    overTime: bool(e.over_time),
+    pasteAttempts: num(e.paste_attempts) ?? 0,
+    activity: qs === 'scored' ? resultActivity(ctx, e) : null,
+    ai: ai.get(e.id) ?? null,
+    score: queueScore(ctx, e, qs),
+    classLabel: linkOf(e.id)?.class_label || null,
+    classAssignment: linkOf(e.id)?.assignment || null,
+  }));
   // Oldest first; recently scored essays newest first.
   items.sort((a, b) =>
     status === 'scored'
@@ -325,6 +332,11 @@ function adminEssay(ctx: Ctx, payload: unknown) {
       rewrite: rewriteView(ctx, rr),
       driveStatus: essay.drive_sync_status,
       driveFolderId: essay.drive_folder_id,
+      flags:
+        essay.status === 'scored'
+          ? []
+          : (essayFlags(ctx, [essay]).get(essay.id) ?? []).map((f) => f.text),
+      autoSendHeld: essay.status !== 'scored' && isHeld(ctx, essay.id),
       queueStatus: queueStatus(ctx, essay),
       startedAt: essay.started_at || null,
       withdrawnAt: essay.withdrawn_at || null,
@@ -634,7 +646,29 @@ function withdrawEssay(ctx: Ctx, payload: unknown) {
   return { withdrawnAt: withdrawnAt || null };
 }
 
+/** Keep an essay's result from being sent automatically (the teacher sends it), or allow it again. */
+function autoSendHold(ctx: Ctx, payload: unknown) {
+  const r = new Reader(payload);
+  const ids = r.has('essayIds')
+    ? (Array.isArray(r.raw('essayIds')) ? (r.raw('essayIds') as unknown[]) : [])
+        .map(String)
+        .filter((x) => /^[\w-]{8,64}$/.test(x))
+        .slice(0, 300)
+    : [r.id('essayId')];
+  const hold = r.bool('hold');
+  r.done();
+  let n = 0;
+  for (const id of ids) {
+    const essay = ctx.db.byId('Essays', id);
+    if (!essay || essay.status === 'scored') continue;
+    setHold(ctx, id, hold);
+    n++;
+  }
+  return { changed: n, hold };
+}
+
 export const adminActions: Record<string, ActionDef> = {
+  'admin.essays.autoSendHold': { write: true, handler: (ctx, p) => autoSendHold(ctx, p) },
   'admin.queue': { write: false, handler: (ctx, p) => queue(ctx, p) },
   'admin.approveMany': {
     write: true,
