@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-17.2';
+const CLASSROOM_VERSION = '2026-12-18.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -4573,11 +4573,20 @@ function planRL_(plan, k, files) {
 
 function planWriting_(plan, files) {
   const mine = files.filter(x => x.skill === 'W' && !x.teacher);
-  const docs = mine.filter(x => isDocLike_(x.mime));
+  let docs = mine.filter(x => isDocLike_(x.mime));
   if (!docs.length) throw new PermanentError('Thiếu file Word đề Writing (tên có chữ "Writing")');
-  const doc = readDocx_(docs[0].file);
-  const w = parseWriting_(doc.paras);
-  if (!w.hasMarkers) throw new PermanentError('File Writing cần có dòng "TASK 1 – Answer" / "TASK 2 – Answer" để HS viết bài bên dưới');
+  // Thư mục có nhiều file mang chữ "Writing" (đề + "Chữa bài Writing L30", "Hướng dẫn viết bài"…): file đề là file
+  // có dòng "TASK n – Answer" để HS viết bài; các file còn lại đính kèm để xem (18/12: lấy nhầm file chữa bài)
+  const pick = pickWritingDoc_(docs);
+  if (!pick) {
+    throw new PermanentError('File Writing cần có dòng "TASK 1 – Answer" / "TASK 2 – Answer" để HS viết bài bên dưới' +
+      (docs.length > 1 ? ' (đã đọc ' + docs.length + ' file có chữ Writing/viết: ' + docs.map(x => '"' + x.name + '"').join(', ') + ' — không file nào có dòng này)' : ''));
+  }
+  const doc = pick.doc, w = pick.w;
+  if (docs.length > 1) {
+    plan.summaryParts.push('Writing: đề lấy từ "' + pick.item.name + '"; ' + docs.filter(x => x !== pick.item).map(x => '"' + x.name + '"').join(', ') + ' đính kèm để HS xem');
+  }
+  docs = [pick.item].concat(docs.filter(x => x !== pick.item));
   const data = { task1Prompt: '', task2Prompt: '', task1ImageId: '' };
   const types = [];
   if (w.has1) {
@@ -4637,6 +4646,24 @@ function planWriting_(plan, files) {
   mine.filter(x => x !== docs[0]).forEach(x => plan.attach.push({ id: x.file.getId(), name: x.name, mode: 'VIEW' }));
   plan.summaryParts.push('Writing: ' + [w.has1 ? 'Task 1' + (data.task1ImageId ? ' (có ảnh)' : '') : '', w.has2 ? 'Task 2' : ''].filter(String).join(' + ') +
     ' — dạng: ' + plan.writingTypes + ' — mỗi HS 1 bản file Word riêng');
+}
+
+/** Trong các file Word có chữ Writing: file đề (có dòng "TASK n – Answer"), ưu tiên file có đề bài và không phải bài
+ *  mẫu / chữa bài / hướng dẫn. null nếu không file nào có dòng viết bài. */
+function pickWritingDoc_(docs) {
+  const NOT_PAPER = /chữa|chua bai|mẫu|\bmau\b|sample|model|hướng dẫn|huong dan|guide|key|tham khảo/i;
+  const found = [];
+  docs.forEach((item, i) => {
+    let doc;
+    try { doc = readDocx_(item.file); } catch (e) { return; }
+    const w = parseWriting_(doc.paras);
+    if (!w.hasMarkers) return;
+    const score = (NOT_PAPER.test(String(item.name).normalize('NFC')) ? 0 : 4) +
+      ((w.has1 && w.task1Prompt.length >= 10) || (w.has2 && w.task2Prompt.length >= 10) ? 2 : 0) - i / 100;
+    found.push({ item, doc, w, score });
+  });
+  found.sort((a, b) => b.score - a.score);
+  return found[0] || null;
 }
 
 function planSpeaking_(plan, files) {

@@ -3233,3 +3233,46 @@ describe('Speaking when Gemini is overloaded (17/12)', () => {
     expect(gs.whisperTranscript_([{ text: 'no audio' }])).toBe('');
   });
 });
+
+describe('Writing paper among several "Writing" files in the folder (18/12)', () => {
+  it('uses the file with the answer lines, not a model answer or a guide', () => {
+    const gs = load();
+    const paper = [
+      'WRITING TASK 1',
+      'You should spend about 20 minutes on this task.',
+      'The graph below shows the number of enquiries received by an office.',
+      'Write at least 150 words.',
+      'WRITING TASK 1 – Answer',
+      'WRITING TASK 2',
+      'Write about the following topic:',
+      'Many people say that playing video games on phones is bad. Do you agree or disagree?',
+      'Write at least 250 words.',
+      'WRITING TASK 2 – Answer',
+    ];
+    const model = [
+      'Some people think that playing games is bad.',
+      'Introduction',
+      'It is argued that…',
+      'Body 1',
+      'Firstly…',
+    ];
+    const paras: Record<string, string[]> = {
+      model,
+      paper,
+      guide: ['Hướng dẫn viết bài Dynamic', 'Bước 1: …'],
+    };
+    gs.readDocx_ = (f: string) => ({ paras: paras[f] });
+    const docs = [
+      { name: 'Chữa bài Writing L30.docx', file: 'model' },
+      { name: 'Hướng dẫn viết bài Dynamic.docx', file: 'guide' },
+      { name: 'Writing (1).docx', file: 'paper' },
+    ];
+    expect(gs.pickWritingDoc_(docs).item.name).toBe('Writing (1).docx');
+    // A model answer that also has answer lines loses to the paper
+    paras.model2 = paper;
+    expect(
+      gs.pickWritingDoc_([{ name: 'Bài mẫu Writing.docx', file: 'model2' }, docs[2]]).item.name,
+    ).toBe('Writing (1).docx');
+    expect(gs.pickWritingDoc_(docs.slice(0, 2))).toBeNull();
+  });
+});
