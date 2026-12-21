@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-18.1';
+const CLASSROOM_VERSION = '2026-12-21.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -5013,8 +5013,13 @@ function parseRLExam_(paras) {
     while ((m = re.exec(p))) {
       const a = Number(m[1]), b = Number(m[2]);
       if (b < a || b - a > 40) continue;
-      ranges.push({ a, b, i, heading: /^\s*(SECTION\s+\d+\s+)?Questions?\s+\d/i.test(p) });
+      // Dòng nhóm câu: "Questions 1–6", "SECTION 1 Questions…", "PART 3 Questions 21–30" / "P A R T 3 Questions…"
+      // (phần không chia nhóm nhỏ: nhóm cả phần; phần có nhóm nhỏ thì nhóm nhỏ được giữ, xem dưới)
+      ranges.push({ a, b, i, heading: /^\s*((SECTION|P\s*A\s*R\s*T)\s*\d+\s+)?Questions?\s+\d/i.test(p) });
     }
+    // "Question 40" (1 câu, không có khoảng)
+    const one = p.match(/^\s*Question\s+(\d{1,2})\s*$/i);
+    if (one) ranges.push({ a: Number(one[1]), b: Number(one[1]), i, heading: true });
   });
   const declared = Number((exam.join('\n').match(/There are (\d{1,2}) questions/i) || [])[1]) || null;
   const maxQ = ranges.reduce((m, r) => Math.max(m, r.b), 0);
@@ -5306,9 +5311,16 @@ function parseExplanations_(paras) {
     }
     if (tbl && /^\d{1,2}$/.test(p)) {
       const x = out[p] = out[p] || { lines: [], level: '', p: '', d: '', err: '' };
+      const ansCol = tbl.findIndex(h => /^(Đáp án|Answers?)/i.test(h));
+      const levelCol = tbl.findIndex(h => /^(Mức độ|Độ khó|Level|Difficulty)$/i.test(h));
       for (let c = 1; c < tbl.length && i + 1 < paras.length; c++) {
-        const h = tbl[c], v = clean(paras[++i]);
+        const h = tbl[c], v = clean(paras[i + 1]);
+        // Ô trống (VD câu 18 dùng chung giải thích với câu 17) không có trong danh sách đoạn: hàng ngắn hơn tiêu đề.
+        // Gặp số câu kế tiếp sau cột đáp án -> hết hàng; gặp mức độ (Dễ/TB/Khó) ở cột khác -> ghi vào cột mức độ (21/12)
+        if (c > Math.max(1, ansCol) && /^\d{1,2}$/.test(v) && Number(v) === Number(p) + 1) break;
+        i++;
         if (!v) continue;
+        if (levelCol > c && /^(Dễ|TB|Trung bình|Khó|Rất khó|Easy|Medium|Hard)$/i.test(v)) { x.level = v; c = levelCol; continue; }
         if (/^(Mức độ|Độ khó|Level|Difficulty)$/i.test(h)) { x.level = v; continue; }
         if (/chấp nhận|accept/i.test(h)) x.accept = v;
         if (/^(Đáp án|Answers?)$/i.test(h) || /^\(?\s*(xem câu trên|see above)/i.test(v)) continue;

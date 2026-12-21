@@ -3276,3 +3276,65 @@ describe('Writing paper among several "Writing" files in the folder (18/12)', ()
     expect(gs.pickWritingDoc_(docs.slice(0, 2))).toBeNull();
   });
 });
+
+describe('Listening paper and teacher book read on 21/12', () => {
+  it('takes a part with no sub-groups and a single "Question 40" as groups', () => {
+    const gs = load();
+    const ex = gs.parseRLExam_([
+      'P A R T  2\t\tQuestions 11–20',
+      'Questions 11–20',
+      'Choose the correct letter, A, B or C.',
+      'P A R T  3\t\tQuestions 21–30',
+      'Complete the notes below.',
+      'Write NO MORE THAN THREE WORDS for each answer.',
+      'P A R T  4\t\tQuestions 31–40',
+      'Questions 31–39',
+      'Write NO MORE THAN TWO WORDS for each answer.',
+      'Research in child psychology',
+      'These aspects now regarded as being 31 ……',
+      'Behaviour was studied in artificial contexts. Example: 32 ……',
+      'Awareness that behaviour is influenced by 34 ……',
+      'Question 40',
+      'Choose the correct letter, A, B or C.',
+    ]);
+    expect(
+      ex.groups.map((g: { a: number; b: number; label: string }) => `${g.a}-${g.b} ${g.label}`),
+    ).toEqual([
+      '11-20 Chọn A–C',
+      '21-30 Điền NO MORE THAN THREE WORDS',
+      '31-39 Điền NO MORE THAN TWO WORDS',
+      '40-40 Chọn A–C',
+    ]);
+  });
+
+  it('keeps table rows aligned when a cell is empty', () => {
+    const gs = load();
+    const info = gs.parseExplanations_([
+      '3. Giải thích từng câu',
+      'Câu',
+      'Đáp án',
+      'Bằng chứng (transcript)',
+      'Bẫy / lưu ý',
+      'Mức độ',
+      '17',
+      'B, D',
+      'you receive a free flag … activity book',
+      'flag + activity book',
+      'TB',
+      '18',
+      'B, D',
+      'you receive a free flag … activity book',
+      'TB', // empty "Bẫy" cell
+      '19',
+      'A, D',
+      'You can vote as often as you like',
+      'no age limit',
+      'Khó',
+      '4. Độ khó ước tính theo part',
+    ]);
+    expect(Object.keys(info).sort()).toEqual(['17', '18', '19']);
+    expect(info['18'].level).toBe('TB');
+    expect(info['19'].level).toBe('Khó');
+    expect(info['19'].text).toContain('vote as often');
+  });
+});
