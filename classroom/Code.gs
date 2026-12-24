@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.6';
+const CLASSROOM_VERSION = '2026-12-24.7';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2346,6 +2346,7 @@ function whisperTimed_(part) {
 function whisperBlob_(blob, key) {
   key = key || PropertiesService.getScriptProperties().getProperty('GROQ_API_KEY');
   if (!key || GROQ_DOWN_) return null;
+  if (runLeftMs_() < AI_CALL_MIN_LEFT_MS_) return null; // sắp hết 6 phút: không gọi thêm (24/12)
   const resp = UrlFetchApp.fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'post', headers: { Authorization: 'Bearer ' + key },
     payload: { file: blob, model: 'whisper-large-v3', language: 'en', response_format: 'verbose_json', 'timestamp_granularities[]': 'word', temperature: '0',
@@ -2374,12 +2375,21 @@ function whisperFileTranscript_(fileIdsStr) {
     const gm = geminiMime_(f.getMimeType(), name);
     if (!gm || !/^audio\//.test(gm)) continue; // ảnh chụp, file Word… của phần khác
     if (f.getSize() > 24e6) return ''; // giới hạn của Groq: để thầy chấm tay
-    setRunStep_('chép lời Whisper "' + name + '" (' + (i + 1) + '/' + ids.length + '): ' + RUN_ROW_);
-    const ext = String(name).split('.').pop().toLowerCase();
-    const blob = f.getBlob().setName('recording.' + (GROQ_AUDIO_EXT_[gm] || ext || 'mp3'));
-    const j = whisperBlob_(blob);
-    if (!j) return '';
-    texts.push('[Recording ' + (texts.length + 1) + ': ' + name + '] ' + String(j.text || '').trim());
+    // Bản chép lời từng file nhớ 6 giờ: bài nhiều file chép dần qua nhiều lượt, không làm lại từ đầu
+    const ck = 'wft_' + ids[i] + '_' + f.getLastUpdated().getTime();
+    let text = null;
+    try { text = CacheService.getScriptCache().get(ck); } catch (e) { /* chép lại */ }
+    if (text === null) {
+      if (runLeftMs_() < AI_CALL_MIN_LEFT_MS_) throw new TransientError('Lượt chạy sắp hết thời gian, chép lời tiếp ở lượt sau (' + i + '/' + ids.length + ' file)');
+      setRunStep_('chép lời Whisper "' + name + '" (' + (i + 1) + '/' + ids.length + '): ' + RUN_ROW_);
+      const ext = String(name).split('.').pop().toLowerCase();
+      const blob = f.getBlob().setName('recording.' + (GROQ_AUDIO_EXT_[gm] || ext || 'mp3'));
+      const j = whisperBlob_(blob);
+      if (!j) return '';
+      text = String(j.text || '').trim();
+      try { CacheService.getScriptCache().put(ck, text.slice(0, 90000), 21600); } catch (e) { /* bỏ qua */ }
+    }
+    texts.push('[Recording ' + (texts.length + 1) + ': ' + name + '] ' + text);
   }
   return texts.join('\n');
 }
@@ -3279,9 +3289,11 @@ function aiProviderName_(id) {
 function callBackupAi_(parts) {
   // File lớn đã tải lên Gemini (file_data): AI dự phòng không đọc được, không chấm thay
   if (parts.some(p => p && p.file_data)) return undefined;
+  if (runLeftMs_() < AI_CALL_MIN_LEFT_MS_) return undefined; // sắp hết 6 phút (24/12)
   const g = callGroq_(parts);
   if (g !== undefined) return g;
   for (let i = 0; i < OPENAI_COMPAT_AIS_.length; i++) {
+    if (runLeftMs_() < AI_CALL_MIN_LEFT_MS_) return undefined;
     const r = callOpenAiCompat_(OPENAI_COMPAT_AIS_[i], parts);
     if (r !== undefined) return r;
   }
@@ -3543,7 +3555,8 @@ function geminiMime_(mime, name) {
  * Thứ tự model thử khi gọi Gemini: model trong Cấu hình rồi các model miễn phí khác.
  * Quá tải (503) là theo từng model, nên thử nhiều model thì ít khi phải chờ.
  */
-const GEMINI_CALL_MIN_LEFT_MS_ = 100 * 1000; // 1 lần gọi Gemini có thể mất tới ~1–1,5 phút
+const GEMINI_CALL_MIN_LEFT_MS_ = 130 * 1000; // 1 lần gọi Gemini có thể mất tới ~1–1,5 phút, còn ghi phiếu nhận xét
+const AI_CALL_MIN_LEFT_MS_ = 75 * 1000; // Whisper / AI dự phòng
 const GEMINI_MODELS_ = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest'];
 function geminiModels_(model) {
   const out = [];
@@ -3564,6 +3577,7 @@ function callGemini_(parts, cfg) {
     const until = Number(PropertiesService.getScriptProperties().getProperty('GEMINI_DOWN_UNTIL') || 0);
     if (until > Date.now()) GEMINI_DOWN_ = true;
   }
+  if (runLeftMs_() < GEMINI_CALL_MIN_LEFT_MS_) throw new TransientError('Lượt chạy sắp hết thời gian, chấm tiếp ở lượt sau');
   if (GEMINI_DOWN_ || GEMINI_QUOTA_) {
     const m = callBackupAi_(parts);
     if (m !== undefined) return m;
@@ -3622,6 +3636,7 @@ function callGemini_(parts, cfg) {
       throw new PermanentError('Gemini ' + code + ': ' + String(msg).slice(0, 300));
     }
   }
+  if (runLeftMs_() < AI_CALL_MIN_LEFT_MS_) throw new TransientError('Lượt chạy sắp hết thời gian, chấm tiếp ở lượt sau');
   const viaBackup = callBackupAi_(parts);
   if (viaBackup !== undefined) return viaBackup;
   if (badJson && !overloaded) throw new TransientError('AI trả lời sai định dạng, sẽ chấm lại lần sau');

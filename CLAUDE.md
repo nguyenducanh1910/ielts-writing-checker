@@ -95,6 +95,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   `2026-12-24.6`: lượt aiWorker 22:32 và 22:42 bị ngắt khi chấm Speaking Nhi Trần (file 3MB; Gemini gọi nhiều lần/chậm):
   `callGemini_` không bắt đầu lần gọi mới khi `runLeftMs_()` < `GEMINI_CALL_MIN_LEFT_MS_` (100s) → `TransientError` (bài
   sang lượt sau); `recheckWritingSkips_` xếp chấm lại bài "Cần kiểm tra tay: lượt chạy bị dừng" và xoá `ROW_KILL_`.
+  `2026-12-24.7`: lượt 23:02 vẫn bị ngắt (Phong Chu) → chặn cả Whisper (`whisperBlob_`) và AI dự phòng (`callBackupAi_`,
+  cuối `callGemini_`) khi còn < `AI_CALL_MIN_LEFT_MS_` (75s); Gemini cần ≥ 130s; `whisperFileTranscript_` nhớ bản chép
+  lời từng file 6 giờ (`wft_<id>_<sửa lúc>`), hết giờ thì `TransientError` và chép tiếp ở lượt sau.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

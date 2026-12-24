@@ -447,7 +447,7 @@ Thầy chọn không chấm lại bài đã gửi điểm; bản sửa chỉ áp
 
 Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồng chấm một bài Speaking. Từ bản này: hội đồng chỉ chạy khi lượt còn ≥ 150 giây (AI thứ hai cần còn ≥ 75 giây), bỏ qua với file ghi âm lớn hơn khoảng 4,5 MB, và bài nào từng làm lượt chạy dừng ở bước hội đồng thì lần sau chỉ Gemini chấm (không lặp lại lỗi).
 
-## 36. Chấm Speaking nhanh và không làm dừng hệ thống (2026-12-24.1 – .6)
+## 36. Chấm Speaking nhanh và không làm dừng hệ thống (2026-12-24.1 – .7)
 
 - **Lượt chấm AI riêng mỗi 10 phút (6h–24h):** bài Speaking (và Writing chấm trên Classroom) được chấm trong khoảng 10–20
   phút sau khi nộp, không phải chờ khung giờ chấm. Không có bài chờ thì lượt này tự thoát ngay, gần như không tốn hạn mức.
@@ -460,3 +460,4 @@ Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồ
   đồng AI chấm thống nhất. Bài chấm từ bản chép lời, hội đồng lệch nhau hoặc cần kiểm tra tay không bao giờ được chọn.
 - **File ghi âm rất lớn** (trên 45MB, tới 400MB) giờ được tải lên Gemini từng phần nên vẫn chấm tự động, không cần nhờ HS nộp lại.
 - AI không bắt đầu lần chấm mới khi lượt chạy sắp hết 6 phút: bài được chấm ở lượt kế tiếp thay vì làm lượt chạy bị ngắt.
+- Bài nhiều file ghi âm được chép lời dần qua nhiều lượt (mỗi lượt làm tiếp phần còn lại) thay vì phải xong trong 1 lượt.

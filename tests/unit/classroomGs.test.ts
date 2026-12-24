@@ -3405,6 +3405,7 @@ describe('Speaking with many recordings is graded from a Whisper transcript (24/
         getName: () => files[id].name,
         getMimeType: () => files[id].mime,
         getSize: () => files[id].size,
+        getLastUpdated: () => new Date(0),
         getBlob: () => ({ setName: () => id }),
       }),
     };
@@ -3415,6 +3416,43 @@ describe('Speaking with many recordings is graded from a Whisper transcript (24/
     );
     gs.whisperBlob_ = () => null;
     expect(gs.whisperFileTranscript_('a,c')).toBe('');
+  });
+
+  it('keeps each file transcript so a long set finishes over several runs, and stops before 6 minutes', () => {
+    const store: Record<string, string> = {};
+    const gs = load({
+      CacheService: {
+        getScriptCache: () => ({
+          get: (k: string) => (k in store ? store[k] : null),
+          put: (k: string, v: string) => (store[k] = v),
+        }),
+      },
+    });
+    gs.setRunStep_ = () => undefined;
+    gs.DriveApp = {
+      getFileById: (id: string) => ({
+        getName: () => id + '.m4a',
+        getMimeType: () => 'audio/mp4',
+        getSize: () => 2e6,
+        getLastUpdated: () => new Date(0),
+        getBlob: () => ({ setName: () => id }),
+      }),
+    };
+    let left = 300000;
+    let calls = 0;
+    gs.runLeftMs_ = () => left;
+    gs.whisperBlob_ = (id: string) => {
+      calls++;
+      left -= 120000; // each file takes 2 minutes
+      return { text: 'said ' + id };
+    };
+    expect(() => gs.whisperFileTranscript_('a,b,c')).toThrow(/chép lời tiếp ở lượt sau \(2\/3/);
+    expect(calls).toBe(2);
+    left = 300000; // next run: only the last file is sent
+    expect(gs.whisperFileTranscript_('a,b,c')).toBe(
+      '[Recording 1: a.m4a] said a\n[Recording 2: b.m4a] said b\n[Recording 3: c.m4a] said c',
+    );
+    expect(calls).toBe(3);
   });
 });
 
