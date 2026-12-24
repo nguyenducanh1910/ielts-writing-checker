@@ -3363,3 +3363,18 @@ describe('A submission that keeps killing the run (24/12)', () => {
     expect(JSON.parse(sp.getProperty('RUN_ACTIVE_hourly') ?? '{}').row).toBe('');
   });
 });
+
+describe('Speaking with many recordings waits for its own grading run (24/12)', () => {
+  it('counts the files of a submission', () => {
+    const gs = load();
+    const S = vm.runInContext('S', gs);
+    const row = (ids: string) => {
+      const r: unknown[] = [];
+      r[S['File IDs']] = ids;
+      return r;
+    };
+    expect(gs.heavyRow_(row(Array.from({ length: 12 }, (_, i) => 'f' + i).join(',')))).toBe(true);
+    expect(gs.heavyRow_(row('a,b,c'))).toBe(false);
+    expect(gs.heavyRow_(row(''))).toBe(false);
+  });
+});

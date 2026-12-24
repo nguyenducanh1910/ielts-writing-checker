@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.1';
+const CLASSROOM_VERSION = '2026-12-24.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -1542,6 +1542,14 @@ function gradeAll_(opts) {
       if (kills >= ROW_KILL_MAX_) {
         nErr++;
         writeGrade_(subT, i, { status: 'Cần kiểm tra tay: lượt chạy bị dừng ' + kills + ' lần khi chấm bài này (nhiều file / file ghi âm lớn, AI chấm quá 6 phút). Bấm "Chấm lại" để thử lần nữa hoặc chấm tay.', stamp: true });
+        continue;
+      }
+      // Speaking nhiều file (VD 12–20 file ghi âm từng câu): Gemini chấm mất vài phút. Lượt mỗi giờ đã tốn thời gian đồng bộ
+      // trước khi tới đây nên không đủ 6 phút -> để lượt chấm riêng (aiRetryJob, không đồng bộ) chạy sau 1 phút (24/12)
+      if (isAI && /^Speaking/.test(skill) && heavyRow_(r) && runLeftMs_() < HEAVY_MIN_LEFT_MS_) {
+        const at = scheduleAiRetry_(1);
+        writeGrade_(subT, i, { status: 'Chờ: bài nhiều file ghi âm, chấm ở lượt riêng' + (at ? ' lúc ' + at : '') });
+        nLater++;
         continue;
       }
       RUN_ROW_ID_ = subId;
@@ -3485,12 +3493,21 @@ function aiEmptyReason_(data, cand) {
 }
 
 /** Gemini quá tải: hẹn 1 lượt chấm lại sau 20 phút (không đợi lượt chạy mỗi giờ). */
-function scheduleAiRetry_() {
+/** Bài có chừng này file trở lên là "nhiều file" (Speaking ghi âm từng câu). */
+const HEAVY_FILES_ = 8;
+/** Bài nhiều file chỉ bắt đầu chấm khi lượt chạy còn ít nhất chừng này thời gian. */
+const HEAVY_MIN_LEFT_MS_ = 5 * 60 * 1000;
+function heavyRow_(r) {
+  return String(r[S['File IDs']] || '').split(/[,\s]+/).filter(String).length >= HEAVY_FILES_;
+}
+
+function scheduleAiRetry_(minutes) {
+  const mins = minutes || 20;
   try {
     const p = PropertiesService.getScriptProperties();
     if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'aiRetryJob')) return p.getProperty('AI_RETRY_AT') || '';
-    ScriptApp.newTrigger('aiRetryJob').timeBased().after(20 * 60 * 1000).create();
-    const at = Utilities.formatDate(new Date(Date.now() + 20 * 60 * 1000), Session.getScriptTimeZone(), 'HH:mm');
+    ScriptApp.newTrigger('aiRetryJob').timeBased().after(mins * 60 * 1000).create();
+    const at = Utilities.formatDate(new Date(Date.now() + mins * 60 * 1000), Session.getScriptTimeZone(), 'HH:mm');
     p.setProperty('AI_RETRY_AT', at);
     return at;
   } catch (e) { return ''; }

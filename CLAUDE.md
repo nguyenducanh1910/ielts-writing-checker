@@ -80,7 +80,8 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
 - **24/12 2h06 – 14h49:** 1 bài Speaking (Ly Nguyễn, K230 L32 LS, 20 file, ghi âm phải tải lên Gemini) làm chết lượt 2h06,
   12h30, 13h06; mỗi lượt sau lại chấm nó đầu tiên → cảnh báo "hệ thống dừng". Sửa `2026-12-24.1`: `RUN_ROW_ID_` ghi bài AI
   đang chấm vào `RUN_ACTIVE_`, lượt bị dừng → `ROW_KILL_<submission>` +1; đủ `ROW_KILL_MAX_` (2) lần → "Cần kiểm tra tay",
-  bỏ qua; "Chấm lại" (`portalRegrade_`) xoá bộ đếm.
+  bỏ qua; "Chấm lại" (`portalRegrade_`) xoá bộ đếm. `2026-12-24.2`: Speaking ≥ `HEAVY_FILES_` (8) file chỉ bắt đầu chấm khi còn ≥ 5 phút
+  (`HEAVY_MIN_LEFT_MS_`); không đủ thì "Chờ: … chấm ở lượt riêng" + `scheduleAiRetry_(1)` (aiRetryJob không đồng bộ, chấm ngay).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 
