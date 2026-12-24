@@ -3537,3 +3537,29 @@ describe('recordings over 45MB go up to Gemini in parts (24/12)', () => {
     expect(ups[1].o.payload).toEqual({ range: `bytes=${C}-${2 * C - 1}` });
   });
 });
+
+describe('Gemini calls stop before the 6-minute limit (24/12, Nhi Trần)', () => {
+  it('does not start a new Gemini call when the run is nearly out of time', () => {
+    const props = memoryProps();
+    props.data.GEMINI_API_KEY = 'k';
+    let fetched = 0;
+    const gs = load({
+      PropertiesService: props.service,
+      UrlFetchApp: {
+        fetch: () => {
+          fetched++;
+          return { getResponseCode: () => 200, getContentText: () => '{}' };
+        },
+      },
+    });
+    Object.assign(gs, { runLeftMs_: () => 60 * 1000, callBackupAi_: () => undefined });
+    expect(() => gs.callGemini_([{ text: 'x' }], {})).toThrow(/sắp hết thời gian/);
+    expect(fetched).toBe(0);
+    expect(
+      vm.runInContext(
+        '(() => { try { callGemini_([{ text: "x" }], {}) } catch (e) { return e instanceof TransientError } })()',
+        gs,
+      ),
+    ).toBe(true);
+  });
+});

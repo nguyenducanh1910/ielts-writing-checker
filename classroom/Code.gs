@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.5';
+const CLASSROOM_VERSION = '2026-12-24.6';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -3543,6 +3543,7 @@ function geminiMime_(mime, name) {
  * Thứ tự model thử khi gọi Gemini: model trong Cấu hình rồi các model miễn phí khác.
  * Quá tải (503) là theo từng model, nên thử nhiều model thì ít khi phải chờ.
  */
+const GEMINI_CALL_MIN_LEFT_MS_ = 100 * 1000; // 1 lần gọi Gemini có thể mất tới ~1–1,5 phút
 const GEMINI_MODELS_ = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest'];
 function geminiModels_(model) {
   const out = [];
@@ -3579,6 +3580,9 @@ function callGemini_(parts, cfg) {
     if (GEMINI_SKIP_[models[mi]]) continue;
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(models[mi]) + ':generateContent';
     for (let attempt = 0; attempt < 2; attempt++) {
+      // 24/12: bài Speaking (Nhi Trần) gọi Gemini nhiều lần (model chậm, thử model khác) làm lượt chạy quá 6 phút
+      // và bị Google ngắt 2 lần. Không bắt đầu lần gọi mới khi lượt chạy sắp hết giờ: để bài sang lượt sau.
+      if (runLeftMs_() < GEMINI_CALL_MIN_LEFT_MS_) throw new TransientError('Lượt chạy sắp hết thời gian, chấm tiếp ở lượt sau');
       const resp = UrlFetchApp.fetch(url, {
         method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key },
         payload: JSON.stringify(payload), muteHttpExceptions: true,
@@ -8354,7 +8358,10 @@ function recheckWritingSkips_() {
     const aiEmpty = /^Lỗi: AI không trả kết quả$|^Lỗi: AI không trả kết quả \(\{/.test(st);
     // Ghi âm quá lớn (>14MB): giờ tải được lên Gemini, chấm lại
     const bigFile = /^Lỗi — cần kiểm tra tay: File ".*" quá lớn/.test(st);
-    if (writing || aiEmpty || bigFile) {
+    // Bài bị chuyển "Cần kiểm tra tay" vì lượt chạy bị ngắt khi chấm: bản mới thử lại (xoá bộ đếm)
+    const killed = /^Cần kiểm tra tay: lượt chạy bị dừng/.test(st);
+    if (killed) props.deleteProperty('ROW_KILL_' + String(r[S['Submission ID']] || ''));
+    if (writing || aiEmpty || bigFile || killed) {
       t.sh.getRange(i + 2, S['Trạng thái chấm'] + 1, 1, 2).setValues([['Chờ chấm', '']]);
       if (writing) n++; else nAi++;
     }

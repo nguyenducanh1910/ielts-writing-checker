@@ -92,6 +92,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   hội đồng AI thống nhất khi chưa đủ bài cũ; bài có cờ không bao giờ được chọn).
   `2026-12-24.5`: ghi âm > 45MB (Minh Đức Tran, 59MB) tải lên Gemini từng phần 16 MiB (`uploadGeminiFileChunked_`: Drive
   `alt=media` + `Range`, giữ Blob; tối đa `GEMINI_CHUNKED_MAX_` 400MB); bài "quá lớn" tự xếp chấm lại khi đổi bản (`recheckWritingSkips_`).
+  `2026-12-24.6`: lượt aiWorker 22:32 và 22:42 bị ngắt khi chấm Speaking Nhi Trần (file 3MB; Gemini gọi nhiều lần/chậm):
+  `callGemini_` không bắt đầu lần gọi mới khi `runLeftMs_()` < `GEMINI_CALL_MIN_LEFT_MS_` (100s) → `TransientError` (bài
+  sang lượt sau); `recheckWritingSkips_` xếp chấm lại bài "Cần kiểm tra tay: lượt chạy bị dừng" và xoá `ROW_KILL_`.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 
