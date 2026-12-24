@@ -3453,6 +3453,12 @@ describe('Speaking with many recordings is graded from a Whisper transcript (24/
       '[Recording 1: a.m4a] said a\n[Recording 2: b.m4a] said b\n[Recording 3: c.m4a] said c',
     );
     expect(calls).toBe(3);
+    // Groq 429 (giới hạn giây ghi âm mỗi giờ): chờ lượt sau thay vì báo không chép được
+    gs.whisperBlob_ = () => {
+      vm.runInContext('WHISPER_LIMITED_ = true', gs);
+      return null;
+    };
+    expect(() => gs.whisperFileTranscript_('a,b,d')).toThrow(/Whisper đang giới hạn/);
   });
 });
 

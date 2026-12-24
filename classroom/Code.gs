@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.7';
+const CLASSROOM_VERSION = '2026-12-25.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2356,6 +2356,7 @@ function whisperBlob_(blob, key) {
   if (resp.getResponseCode() !== 200) {
     console.log('Whisper (hội đồng) ' + resp.getResponseCode() + ': ' + resp.getContentText().slice(0, 200));
     if (resp.getResponseCode() === 401 || resp.getResponseCode() === 403) GROQ_DOWN_ = true;
+    if (resp.getResponseCode() === 429) WHISPER_LIMITED_ = true;
     return null;
   }
   try { return JSON.parse(resp.getContentText()); } catch (e) { return null; }
@@ -2385,6 +2386,8 @@ function whisperFileTranscript_(fileIdsStr) {
       const ext = String(name).split('.').pop().toLowerCase();
       const blob = f.getBlob().setName('recording.' + (GROQ_AUDIO_EXT_[gm] || ext || 'mp3'));
       const j = whisperBlob_(blob);
+      // Groq giới hạn số giây ghi âm mỗi giờ (bài 20 file dùng gần hết): chờ lượt sau, không tính là lỗi (25/12, Phương)
+      if (!j && WHISPER_LIMITED_) throw new TransientError('Whisper đang giới hạn lượt dùng, chép lời tiếp ở lượt sau (' + i + '/' + ids.length + ' file)');
       if (!j) return '';
       text = String(j.text || '').trim();
       try { CacheService.getScriptCache().put(ck, text.slice(0, 90000), 21600); } catch (e) { /* bỏ qua */ }
@@ -3098,6 +3101,7 @@ let AI_PROVIDER_ = 'gemini';
 
 // ---- AI dự phòng 1: Groq (miễn phí) — Whisper chép lời ghi âm + model chữ chấm theo bản chép lời ----
 let GROQ_DOWN_ = false;
+let WHISPER_LIMITED_ = false; // Groq Whisper báo 429 (giới hạn số giây ghi âm mỗi giờ) trong lượt này
 const GROQ_MODELS_ = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
 const GROQ_AUDIO_EXT_ = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a', 'audio/aac': 'm4a', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/flac': 'flac', 'audio/x-flac': 'flac' };
 

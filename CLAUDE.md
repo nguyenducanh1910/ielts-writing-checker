@@ -98,6 +98,8 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   `2026-12-24.7`: lượt 23:02 vẫn bị ngắt (Phong Chu) → chặn cả Whisper (`whisperBlob_`) và AI dự phòng (`callBackupAi_`,
   cuối `callGemini_`) khi còn < `AI_CALL_MIN_LEFT_MS_` (75s); Gemini cần ≥ 130s; `whisperFileTranscript_` nhớ bản chép
   lời từng file 6 giờ (`wft_<id>_<sửa lúc>`), hết giờ thì `TransientError` và chép tiếp ở lượt sau.
+  `2026-12-25.1`: Phương (12 file) "Không chép lời được [lần 1/3]" sau khi bài Ly 20 file dùng hạn mức Whisper: Groq 429
+  → `WHISPER_LIMITED_`, `whisperFileTranscript_` ném `TransientError` (chờ lượt sau, không tính lần lỗi).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 
