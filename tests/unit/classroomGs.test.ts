@@ -1684,6 +1684,7 @@ describe('class system code (classroom/Code.gs)', () => {
     Object.assign(gs, {
       ensureQuickSyncTrigger_: () => '',
       ensureWatchdogTrigger_: () => '',
+      ensureAiWorkerTrigger_: () => '',
       ensureGradeSlotTrigger_: () => '',
       withLock_: (fn: () => unknown) => fn(),
       setRunStep_: () => undefined,
@@ -2610,9 +2611,20 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(views.map((x: any) => [x.usualBand, x.confident])).toEqual([
       [5.3, true],
       [6, false],
-      [undefined, undefined], // only 1 earlier result
+      [undefined, false], // only 1 earlier result, no council
       [5.3, false], // graded from a transcript: always check by hand
     ]);
+    // No history yet: the Speaking council agreeing is enough; a council that disagreed never is
+    const agreed: Record<string, unknown> = {
+      ...v('n@x', '6'),
+      gradeStatus: 'Đã chấm (AI) — chờ duyệt · hội đồng AI thống nhất',
+    };
+    const split: Record<string, unknown> = {
+      ...v('n@x', '6'),
+      gradeStatus: 'Đã chấm (AI) — chờ duyệt · hội đồng AI lệch nhau, thầy nên xem',
+    };
+    gs.markConfident_([agreed, split], rows);
+    expect([agreed.confident, split.confident]).toEqual([true, false]);
   });
 
   it('flags answer keys that look wrong in the assignment preview', () => {
@@ -3403,5 +3415,68 @@ describe('Speaking with many recordings is graded from a Whisper transcript (24/
     );
     gs.whisperBlob_ = () => null;
     expect(gs.whisperFileTranscript_('a,c')).toBe('');
+  });
+});
+
+describe('AI grading run every 10 minutes (24/12)', () => {
+  it('counts the Speaking / Classroom Writing work still waiting for AI', () => {
+    const gs = load();
+    const S = gs.__.S;
+    const C = vm.runInContext('C', gs);
+    const cw = new Array(40).fill('');
+    cw[C['Chấm tự động']] = true;
+    const row = (skill: string, status: string) => {
+      const r = new Array(30).fill('');
+      r[S['CourseWork ID']] = 'cw1';
+      r[S['Kỹ năng']] = skill;
+      r[S['Trạng thái']] = 'Đã nộp';
+      r[S['Nộp lúc']] = new Date();
+      r[S['Trạng thái chấm']] = status;
+      return r;
+    };
+    const rows = [
+      row('Speaking', ''),
+      row('Speaking', 'Chờ: Gemini quá tải, sẽ chấm lại lần sau'),
+      row('Speaking', 'Đã chấm (AI) — chờ duyệt'),
+      row('Listening', ''),
+      row('Writing Task 2', ''), // goes to web Writing, which grades it
+    ];
+    expect(gs.countPendingAi_({ rows }, { cw1: cw }, { writingViaWeb: true })).toBe(2);
+  });
+
+  it('does nothing when no AI work waits or after a run that graded nothing', () => {
+    const gs = load();
+    const props = memoryProps();
+    gs.PropertiesService = props.service;
+    const sp = props.service.getScriptProperties();
+    let runs = 0;
+    gs.trackRun_ = () => runs++;
+    gs.aiWorkerJob();
+    sp.setProperty('AI_PENDING', '3');
+    sp.setProperty('AI_WORKER_REST_UNTIL', String(Date.now() + 60000));
+    gs.aiWorkerJob();
+    expect(runs).toBe(0);
+    sp.deleteProperty('AI_WORKER_REST_UNTIL');
+    gs.aiWorkerJob();
+    expect(runs).toBe(1);
+  });
+
+  it('tells a student who sent one file per question how to submit next time', () => {
+    const gs = load();
+    const S = gs.__.S;
+    const r = new Array(30).fill('');
+    r[S['Bài tập']] = 'L32 LS';
+    r[S['Học sinh']] = 'Ly';
+    r[S['Email']] = 'ly@x';
+    const m = gs.noticeEmail_(
+      r,
+      null,
+      ['tooManyFiles'],
+      { tooManyFiles: ['20'] },
+      { teacherName: 'Thầy' },
+    );
+    expect(m.subject).toBe('Lưu ý cách nộp bài nói: L32 LS');
+    expect(m.html).toContain('20 file');
+    expect(m.html).toContain('mỗi Part thành 1 file');
   });
 });

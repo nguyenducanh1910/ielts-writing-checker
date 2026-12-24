@@ -446,3 +446,15 @@ Thầy chọn không chấm lại bài đã gửi điểm; bản sửa chỉ áp
 ## 35. Hội đồng chấm Speaking an toàn hơn (2026-12-16.2)
 
 Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồng chấm một bài Speaking. Từ bản này: hội đồng chỉ chạy khi lượt còn ≥ 150 giây (AI thứ hai cần còn ≥ 75 giây), bỏ qua với file ghi âm lớn hơn khoảng 4,5 MB, và bài nào từng làm lượt chạy dừng ở bước hội đồng thì lần sau chỉ Gemini chấm (không lặp lại lỗi).
+
+## 36. Chấm Speaking nhanh và không làm dừng hệ thống (2026-12-24.1 – .4)
+
+- **Lượt chấm AI riêng mỗi 10 phút (6h–24h):** bài Speaking (và Writing chấm trên Classroom) được chấm trong khoảng 10–20
+  phút sau khi nộp, không phải chờ khung giờ chấm. Không có bài chờ thì lượt này tự thoát ngay, gần như không tốn hạn mức.
+- **Gemini quá tải:** hệ thống tự thử lại mỗi 10 phút. Bài chờ quá 2 giờ thì Whisper chép lời và AI dự phòng chấm
+  (điểm Phát âm chỉ là ước lượng, phiếu ghi rõ).
+- **Bài nộp nhiều file ghi âm** (từ 8 file, VD mỗi câu một file): chép lời từng file rồi chấm, học sinh nhận email nhắc lần
+  sau "mỗi Part 1 file". Hướng dẫn trong bài giao mới đã ghi rõ "tối đa 3 file".
+- **Bài làm lượt chạy bị ngắt 2 lần** được tự chuyển vào "Cần kiểm tra tay" để không chặn các bài khác; bấm "Chấm lại" để thử lại.
+- **"Chọn N bài AI chấm chắc tay"** ở trang Bài nộp (mục Chờ duyệt): bài có band sát các bài trước của học sinh, hoặc hội
+  đồng AI chấm thống nhất. Bài chấm từ bản chép lời, hội đồng lệch nhau hoặc cần kiểm tra tay không bao giờ được chọn.

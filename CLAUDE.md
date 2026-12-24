@@ -84,6 +84,12 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   (`HEAVY_MIN_LEFT_MS_`); không đủ thì "Chờ: … chấm ở lượt riêng" + `scheduleAiRetry_(1)` (aiRetryJob không đồng bộ, chấm ngay).
   `2026-12-24.3` (thầy chọn): Speaking nhiều file không gửi ghi âm cho Gemini nữa — `whisperFileTranscript_` chép lời từng
   file (đọc từng file, `whisperBlob_`), AI chấm từ bản chép lời (`fromTranscript`, P ước lượng).
+  `2026-12-24.4` (thầy duyệt 24/12): lượt chấm AI riêng `aiWorkerJob` mỗi `AI_WORKER_MINUTES` (10) phút 6h–24h
+  (`gradeAll_({ aiOnly })`, không đồng bộ/R-L; `AI_PENDING` do `countPendingAi_` đặt cuối mỗi `gradeAll_`, = 0 thì thoát
+  ngay; lượt không chấm được bài nào → `AI_WORKER_REST_UNTIL` nghỉ 30 phút, có bài mới thì xoá); Gemini quá tải: Speaking
+  chờ Gemini tới `GEMINI_WAIT_MS_` (2 giờ từ lúc nộp) rồi mới chấm từ bản chép lời; hướng dẫn giao bài Speaking "mỗi Part
+  1 file"; HS nộp ≥ 8 file → email nhắc `tooManyFiles` (vẫn chấm); "Chọn N bài AI chấm chắc tay" (`markConfident_`: hoặc
+  hội đồng AI thống nhất khi chưa đủ bài cũ; bài có cờ không bao giờ được chọn).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

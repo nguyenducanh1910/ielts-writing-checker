@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.3';
+const CLASSROOM_VERSION = '2026-12-24.4';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -709,6 +709,7 @@ function hourlyJob() { return trackRun_(hourlyJob_, 'hourlyJob'); }
 function hourlyJob_() {
   const t0 = Date.now();
   safeStep_('Cập nhật nhanh', ensureQuickSyncTrigger_);
+  safeStep_('Chấm AI riêng', ensureAiWorkerTrigger_);
   safeStep_('Kiểm tra hệ thống', ensureWatchdogTrigger_);
   safeStep_('Lịch chấm', ensureGradeSlotTrigger_);
   const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
@@ -839,6 +840,7 @@ function installTriggers() {
   ScriptApp.newTrigger('dailyReminderJob').timeBased().atHour(cfg.remindHour).everyDays(1).inTimezone(tz).create();
   ScriptApp.newTrigger('dailyReportJob').timeBased().atHour(cfg.reportHour).everyDays(1).inTimezone(tz).create();
   ScriptApp.newTrigger('watchdogJob').timeBased().everyHours(1).create();
+  ScriptApp.newTrigger('aiWorkerJob').timeBased().everyMinutes(AI_WORKER_MINUTES).create();
   PropertiesService.getScriptProperties().deleteProperty('NEXT_GRADE_AT');
   ensureGradeSlotTrigger_();
   SpreadsheetApp.getUi().alert('Đã bật chạy tự động:\n• Mỗi ' + QUICK_SYNC_MINUTES + ' phút (6h–24h): cập nhật bài HS vừa nộp, gửi bài Writing lên web\n• Chấm bài lúc ' + GRADE_SLOTS.join(', ') + ' và 2h sáng\n• Mỗi giờ: đồng bộ + gửi nhận xét đã duyệt + gửi kết quả R/L và phân tích câu hỏi khi hết hạn\n' +
@@ -1434,6 +1436,11 @@ function noticeEmail_(r, cw, kinds, details, cfg) {
   }
   if (kinds.indexOf('noAudio') >= 0) why.push('Em đã bấm Nộp nhưng <b>chưa có file ghi âm</b> bài nói (mp3/m4a).');
   if (why.length && how.length === 0) how.push(fix);
+  if (kinds.indexOf('tooManyFiles') >= 0) {
+    // 24/12: HS nộp 12–20 file (mỗi câu 1 file). Không bắt nộp lại: bài vẫn được chấm (từ bản chép lời)
+    why.push('Bài nói em nộp gồm <b>' + esc_(parts('tooManyFiles')[0] || 'nhiều') + ' file</b> (mỗi câu một file). Bài lần này vẫn được chấm.');
+    how.push('Từ bài sau, em ghi <b>mỗi Part thành 1 file</b> (Part 1, Part 2, Part 3 — tối đa 3 file) để thầy/cô nghe và chấm phần Phát âm chính xác hơn nhé.');
+  }
   if (kinds.indexOf('noForm') >= 0) {
     why.push('Em đã bấm Nộp trên Classroom nhưng thầy/cô <b>chưa thấy bài làm của em trên Google Form ' + esc_(formSkill('noForm')) + '</b>. Có thể em chưa bấm <b>Gửi</b> ở cuối Form, hoặc làm Form bằng một tài khoản Google khác.');
     how.push('Em mở Form trong bài tập, làm và bấm <b>Gửi</b> bằng đúng tài khoản <b>' + esc_(email) + '</b> nhé.');
@@ -1443,12 +1450,14 @@ function noticeEmail_(r, cw, kinds, details, cfg) {
     how.push('Em mở bài trên Google Classroom và bấm <b>Nộp</b> (Turn in) nhé.');
   }
   if (kinds.indexOf('missingTask') >= 0) how.push('Nếu em cố ý chỉ làm một phần thì bỏ qua email này; thầy/cô vẫn chấm phần em đã làm.');
-  const body = emHeader_(kinds.length === 1 && kinds[0] === 'notTurnedIn' ? 'Nhớ bấm Nộp bài' : 'Bài nộp còn thiếu', esc_(title), esc_(String(r[S['Lớp']] || ''))) +
+  const only = k => kinds.length === 1 && kinds[0] === k;
+  const head = only('notTurnedIn') ? 'Nhớ bấm Nộp bài' : only('tooManyFiles') ? 'Lưu ý cách nộp bài nói' : 'Bài nộp còn thiếu';
+  const body = emHeader_(head, esc_(title), esc_(String(r[S['Lớp']] || ''))) +
     emRow_('Chào ' + esc_(String(r[S['Học sinh']] || 'em')) + ',') +
     why.map(x => emRow_(x)).join('') + how.map(x => emRow_(x)).join('') +
     emRow_(emButton_(String((cw && cw[C['Link']]) || 'https://classroom.google.com'), 'Mở bài trên Classroom'), '18px 28px 0') +
     emSign_(cfg.teacherName || 'Thầy/cô', 'Cảm ơn em!');
-  const subject = (kinds.length === 1 && kinds[0] === 'notTurnedIn' ? 'Nhớ bấm Nộp bài: ' : 'Bài nộp còn thiếu: ') + title;
+  const subject = head + ': ' + title;
   return { subject, html: emShell_(body, subject) };
 }
 
@@ -1520,6 +1529,7 @@ function gradeAll_(opts) {
     if (!isRL && !isAI && !isWeb) continue;
     // Ngoài khung giờ chấm: chỉ chuyển bài Writing lên web (web có lịch chấm riêng), không chấm R/L, Speaking
     if (opts.webOnly && !isWeb) continue;
+    if (opts.aiOnly && !isAI) continue; // lượt chấm AI riêng (aiWorkerJob): chỉ Speaking / Writing chấm trên Classroom
     RUN_ROW_ = r[S['Học sinh']] + ' — ' + r[S['Bài tập']] + ' — ' + skill;
     // R/L làm trên Form: chấm ngay khi có câu trả lời, kể cả khi HS chưa bấm "Nộp" trên Classroom.
     // Lượt cập nhật nhanh và lượt mỗi giờ (opts.light) chỉ mở Form của bài đang mở / vừa hết hạn (≤ 2 ngày);
@@ -1571,6 +1581,11 @@ function gradeAll_(opts) {
       } else {
         result = gradeAI_(r, cw, skill, cfg, taskCache);
         if (!result.noAI) { nAI++; Utilities.sleep(cfg.aiSleep * 1000); }
+        // Nộp mỗi câu 1 file: nhắc HS lần sau gộp mỗi Part 1 file (1 lần cho mỗi bài nộp)
+        if (!result.noAI && !result.resubmit && /^Speaking/.test(skill) && heavyRow_(r)) {
+          result.resubmit = 'tooManyFiles';
+          result.missingTask = String(String(r[S['File IDs']] || '').split(/[,\s]+/).filter(String).length);
+        }
       }
     } catch (e) {
       if (e instanceof QuotaError) { if (!stoppedByQuota) { log_('Hết hạn mức AI', e.message); noteAiProblem_('Hết hạn mức', e.message); } stoppedByQuota = true; continue; }
@@ -1604,6 +1619,12 @@ function gradeAll_(opts) {
     flushGrades_(subT);
     subT.gradeBuf = null;
   }
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const pending = countPendingAi_(subT, cwById, cfg);
+    if (pending > Number(props.getProperty('AI_PENDING') || 0)) props.deleteProperty('AI_WORKER_REST_UNTIL'); // có bài mới
+    props.setProperty('AI_PENDING', String(pending));
+  } catch (e) { /* bỏ qua */ }
   const nNotice = sendNotices_(notices, cfg);
   const retryAt = aiDown ? scheduleAiRetry_() : '';
   return 'Chấm: ' + nRL + ' bài R/L, ' + nAI + ' lượt AI' + (nWeb ? ', ' + nWeb + ' bài Writing gửi lên web' : '') + (nErr ? ', ' + nErr + ' lỗi (xem cột Trạng thái chấm)' : '') +
@@ -1611,6 +1632,61 @@ function gradeAll_(opts) {
     (nLater ? ', để ' + nLater + ' bài AI/Writing sang lượt sau (không đủ thời gian chạy)' : '') +
     (stoppedByQuota ? ' — phần cần AI tạm dừng vì hết hạn mức Gemini, sẽ tiếp tục lần sau' : '') +
     (aiDown ? ' — Gemini quá tải: ' + nWait + ' bài chờ, ' + (retryAt ? 'thử lại lúc ' + retryAt : 'thử lại lần sau') + ', các bài khác vẫn chấm' : '');
+}
+
+/** Số bài Speaking / Writing (chấm trên Classroom) còn chờ AI chấm: lượt chấm AI riêng chỉ chạy khi > 0. */
+function countPendingAi_(subT, cwById, cfg) {
+  let n = 0;
+  subT.rows.forEach(r => {
+    const cw = cwById[String(r[S['CourseWork ID']])];
+    if (!cw || cw[C['Chấm tự động']] !== true) return;
+    const skill = String(r[S['Kỹ năng']] || cw[C['Kỹ năng']]);
+    if (!/^Writing|^Speaking/.test(skill)) return;
+    if (/^Writing/.test(skill) && cfg.writingViaWeb && !writingPartOf_(cw, skill)) return; // web Writing tự chấm
+    if (needsGrading_(r)) n++;
+  });
+  return n;
+}
+
+// ---- Lượt chấm AI riêng (24/12, thầy duyệt): mỗi 10 phút 6h–24h chấm bài Speaking / Writing chờ AI ngay từ đầu lượt
+// (không đồng bộ lớp, không chấm R/L) nên đủ thời gian; không có bài chờ (AI_PENDING = 0) thì thoát ngay, gần như không
+// tốn hạn mức 90 phút/ngày. Gemini quá tải: lượt sau tự thử lại; chờ quá 2 giờ thì Whisper + AI dự phòng chấm.
+const AI_WORKER_MINUTES = 10;
+
+function ensureAiWorkerTrigger_() {
+  const props = PropertiesService.getScriptProperties();
+  const mine = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'aiWorkerJob');
+  if (mine.length === 1 && props.getProperty('AI_WORKER_EVERY') === String(AI_WORKER_MINUTES)) return '';
+  mine.forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('aiWorkerJob').timeBased().everyMinutes(AI_WORKER_MINUTES).create();
+  props.setProperty('AI_WORKER_EVERY', String(AI_WORKER_MINUTES));
+  return 'Đã bật lượt chấm AI mỗi ' + AI_WORKER_MINUTES + ' phút';
+}
+
+function aiWorkerJob() {
+  const p = PropertiesService.getScriptProperties();
+  if (Number(p.getProperty('AI_PENDING') || 0) <= 0) return; // không có bài chờ
+  if (Date.now() < Number(p.getProperty('AI_WORKER_REST_UNTIL') || 0)) return; // lượt trước không chấm được gì: nghỉ
+  return trackRun_(aiWorkerJob_, 'aiWorkerJob');
+}
+function aiWorkerJob_() {
+  const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
+  if (hour < 6) return; // đêm: lượt 2h sáng lo
+  if (runtimeTodayMs_() >= (isPeakHour_(hour) ? RUNTIME_WARN_MIN : RUNTIME_SAVE_MIN) * 60000) return; // để dành hạn mức
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(2000)) return; // lượt khác đang chạy: 10 phút nữa thử lại
+  TABLE_MEMO_ = {};
+  try {
+    const b = gradeAll_({ aiOnly: true, light: true });
+    if (/[1-9]\d* lượt AI|lỗi|quá tải|hết hạn mức/.test(b)) log_('Chấm AI', b);
+    // Còn bài chờ mà lượt này không chấm được bài nào (Gemini quá tải, hết hạn mức…): nghỉ 30 phút để đỡ tốn hạn mức;
+    // có bài nộp mới thì lượt đồng bộ xoá mốc nghỉ
+    if (!/[1-9]\d* lượt AI/.test(b)) PropertiesService.getScriptProperties().setProperty('AI_WORKER_REST_UNTIL', String(Date.now() + 30 * 60000));
+  } catch (e) {
+    log_('Lỗi chấm AI', e.stack || e.message);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** Bài cần chấm: đã nộp, và (chưa chấm | đang "Chờ" | nộp lại sau lần chấm trước); hoặc được đặt "Chờ chấm" để chấm lại. */
@@ -2106,6 +2182,9 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     // Gemini quá tải / hết hạn mức (17/12, đêm chấm Final Test K232): chép lời bằng Whisper (Groq), AI dự phòng chấm
     const geminiOut = e instanceof OverloadError || e instanceof QuotaError;
     if (!(isSpeaking && (e instanceof AiEmptyError || geminiOut))) throw e;
+    // Gemini quá tải thường chỉ ít lâu: chờ Gemini nghe được file (P chính xác) tới 2 giờ sau khi nộp, rồi mới chấm
+    // từ bản chép lời (lượt chấm AI riêng thử lại mỗi 10 phút)
+    if (geminiOut && !heavyTr && Date.now() - new Date(r[S['Nộp lúc']] || Date.now()).getTime() < GEMINI_WAIT_MS_) throw e;
     const tr = heavyTr || (geminiOut ? '' : speakingTranscript_(r, content.parts, cfg)) || whisperTranscript_(content.parts);
     if (!tr) throw e;
     const textParts = [{ text: prompt + '\nNOTE: only a transcript is available (no audio). Estimate Pronunciation (P) conservatively from the transcript and say so in its comment.' }]
@@ -2157,7 +2236,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     summary: 'Band ' + overall + ' (' + critStr + '). ' + (res.summary || ''),
     docUrl,
     status: (aiProviderName_(provider) ? 'Đã chấm (AI · ' + aiProviderName_(provider) + ') — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt') +
-      (council && council.flagged ? ' · hội đồng AI lệch nhau, thầy nên xem' : ''),
+      (council ? (council.flagged ? ' · hội đồng AI lệch nhau, thầy nên xem' : ' · hội đồng AI thống nhất') : ''),
     stamp: true,
   };
 }
@@ -3533,6 +3612,8 @@ function aiEmptyReason_(data, cand) {
 }
 
 /** Gemini quá tải: hẹn 1 lượt chấm lại sau 20 phút (không đợi lượt chạy mỗi giờ). */
+/** Gemini quá tải: bài Speaking chờ Gemini chừng này (từ lúc nộp) rồi mới chấm từ bản chép lời. */
+const GEMINI_WAIT_MS_ = 2 * 3600 * 1000;
 /** Bài có chừng này file trở lên là "nhiều file" (Speaking ghi âm từng câu). */
 const HEAVY_FILES_ = 8;
 /** Bài nhiều file chỉ bắt đầu chấm khi lượt chạy còn ít nhất chừng này thời gian. */
@@ -4897,6 +4978,7 @@ function assignDescription_(plan) {
     } else {
       lines.push(n + '. SPEAKING');
       lines.push('- Bước 1: Ghi âm câu trả lời bằng app ghi âm của điện thoại, lưu dạng mp3 hoặc m4a (tối đa khoảng 10 phút). Chỉ ghi âm, không quay video.');
+      lines.push('- Mỗi Part ghi thành 1 file (Part 1, Part 2, Part 3: tối đa 3 file). Không ghi mỗi câu một file.');
       lines.push('- Bước 2: Ở khung "Bài tập của bạn" (Your work), bấm "+ Thêm hoặc tạo" (Add or create) → "Tệp" (File) → chọn file ghi âm → bấm "Tải lên" (Upload).');
       lines.push('- Bước 3: Thấy file ghi âm hiện trong khung "Bài tập của bạn" là được. Không dán link Google Drive. Tên file đặt thế nào cũng được.');
     }
@@ -8022,7 +8104,8 @@ function portalSubmissions_(p) {
 
 /**
  * Bài AI chấm "chắc chắn": band lệch không quá 0.5 so với band trung bình các bài cùng kỹ năng
- * của học sinh đó đã được duyệt/gửi trước đây (cần ít nhất 2 bài cũ). Thêm v.usualBand, v.confident.
+ * của học sinh đó đã được duyệt/gửi trước đây (cần ít nhất 2 bài cũ); chưa đủ bài cũ thì hội đồng AI thống nhất.
+ * Bài có cờ (kiểm tra tay, chấm từ bản chép lời, hội đồng lệch) không bao giờ "chắc chắn". Thêm v.usualBand, v.confident.
  */
 const CONFIDENT_GAP = 0.5;
 function markConfident_(views, allRows) {
@@ -8035,12 +8118,19 @@ function markConfident_(views, allRows) {
   });
   views.forEach(v => {
     const b = Number(v.band);
+    if (v.band === '' || isNaN(b)) return;
+    // Bài cần thầy xem: kiểm tra tay, chấm từ bản chép lời (P ước lượng), hội đồng AI lệch nhau
+    const flagged = /kiểm tra|Chấm từ bản chép lời|lệch nhau/i.test(v.summary + ' ' + v.gradeStatus);
     const past = hist[String(v.email).toLowerCase() + '|' + String(v.skill).split(' ')[0]] || [];
-    if (v.band === '' || isNaN(b) || past.length < 2) return;
-    const recent = past.slice(-4);
-    const avg = recent.reduce((x, y) => x + y, 0) / recent.length;
-    v.usualBand = Math.round(avg * 10) / 10;
-    v.confident = Math.abs(b - avg) <= CONFIDENT_GAP && !/kiểm tra|Chấm từ bản chép lời/i.test(v.summary + ' ' + v.gradeStatus);
+    if (past.length >= 2) {
+      const recent = past.slice(-4);
+      const avg = recent.reduce((x, y) => x + y, 0) / recent.length;
+      v.usualBand = Math.round(avg * 10) / 10;
+      v.confident = Math.abs(b - avg) <= CONFIDENT_GAP && !flagged;
+    } else {
+      // Chưa đủ bài cũ: hội đồng chấm Speaking (Gemini + chỉ số trôi chảy + AI chữ) thống nhất cũng là chắc tay (24/12)
+      v.confident = /hội đồng AI thống nhất/.test(String(v.gradeStatus)) && !flagged;
+    }
   });
 }
 

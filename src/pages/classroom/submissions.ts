@@ -387,9 +387,10 @@ export function submissionsPage(ctx: RouteContext): Node {
             type: 'button',
             class: 'btn btn-small',
             hidden: !confident.length,
-            title: 'Chọn các bài có band AI lệch không quá 0.5 so với band trung bình các bài trước của học sinh',
+            title:
+              'Chọn các bài AI chấm chắc tay: band lệch không quá 0.5 so với các bài trước của học sinh, hoặc hội đồng AI chấm thống nhất. Bài chấm từ bản chép lời, hội đồng lệch nhau hoặc cần kiểm tra tay không được chọn.',
           },
-          `Chọn ${confident.length} bài AI chấm sát band thường ngày`,
+          `Chọn ${confident.length} bài AI chấm chắc tay`,
         );
         const refresh = () => {
           bulkCount.textContent = `${selected.size} bài được chọn`;
