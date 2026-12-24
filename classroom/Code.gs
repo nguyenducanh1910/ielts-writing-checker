@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.2';
+const CLASSROOM_VERSION = '2026-12-24.3';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2027,8 +2027,13 @@ function toBand_(bands, skill, correct, total) {
 // ---- Writing / Speaking bằng AI --------------------------------------------
 function gradeAI_(r, cw, skill, cfg, taskCache) {
   const isSpeaking = skill === 'Speaking';
-  let content;
-  if (isSpeaking) {
+  let content, heavyTr = '';
+  if (isSpeaking && heavyRow_(r)) {
+    // Nhiều file ghi âm: Gemini nghe cả bài quá 6 phút (24/12) -> chép lời bằng Whisper, AI chấm từ bản chép lời
+    heavyTr = whisperFileTranscript_(String(r[S['File IDs']] || ''));
+    if (!heavyTr) throw new AiEmptyError('Không chép lời được các file ghi âm (bài nhiều file), sẽ thử lại lần sau');
+    content = { parts: [{ text: heavyTr }], notes: [] };
+  } else if (isSpeaking) {
     content = collectFileParts_(String(r[S['File IDs']] || ''), '', { audioOnly: true });
     if (!content.parts.length) {
       // Có file nhưng không đọc được (định dạng lạ, quá lớn, không có quyền): để thầy/cô xem tay, không tính là không làm
@@ -2066,6 +2071,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     'Write all comments, explanations, strengths, improvements and summary in ' + cfg.lang + '. Keep "original", "correction" and "transcript" in English.',
     isSpeaking ? SPEAKING_SUB_GUIDE_ + '\n' + SPEAKING_REPORT_RULES_ + '\nNotes, comments, explanations, titles, details and rules in ' + cfg.lang +
       '; "script", "said", "upgraded", "wrong", "right", "original", "correction" and examples in English.' : '',
+    heavyTr ? 'NOTE: only a transcript is available (no audio; one recording per question, in order). Estimate Pronunciation (P) conservatively from the transcript and say so in its comment.' : '',
     'Return JSON only, with this exact shape:',
     isSpeaking ? JSON.stringify(speakingReportShape_()) : JSON.stringify({
       transcript: 'full text of the student response',
@@ -2091,12 +2097,16 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
   let res, fromTranscript = false;
   try {
     res = callGemini_(parts, cfg);
+    if (heavyTr) {
+      fromTranscript = true;
+      if (!res.transcript) res.transcript = heavyTr;
+    }
   } catch (e) {
     // AI không trả lời được với file ghi âm: bước 1 chép lời (nhớ 6 giờ), bước 2 chấm từ bản chép lời.
     // Gemini quá tải / hết hạn mức (17/12, đêm chấm Final Test K232): chép lời bằng Whisper (Groq), AI dự phòng chấm
     const geminiOut = e instanceof OverloadError || e instanceof QuotaError;
     if (!(isSpeaking && (e instanceof AiEmptyError || geminiOut))) throw e;
-    const tr = (geminiOut ? '' : speakingTranscript_(r, content.parts, cfg)) || whisperTranscript_(content.parts);
+    const tr = heavyTr || (geminiOut ? '' : speakingTranscript_(r, content.parts, cfg)) || whisperTranscript_(content.parts);
     if (!tr) throw e;
     const textParts = [{ text: prompt + '\nNOTE: only a transcript is available (no audio). Estimate Pronunciation (P) conservatively from the transcript and say so in its comment.' }]
       .concat(task.parts.length ? task.parts : [{ text: '(Không có đề bài — hãy suy luận đề từ bài làm.)' }])
@@ -2250,7 +2260,13 @@ function whisperTimed_(part) {
   if (!key || GROQ_DOWN_ || !part || !part.inline_data) return null;
   if (String(part.inline_data.data || '').length > COUNCIL_MAX_B64) return null;
   const mime = String(part.inline_data.mime_type).toLowerCase();
-  const blob = Utilities.newBlob(Utilities.base64Decode(part.inline_data.data), mime, 'recording.' + (GROQ_AUDIO_EXT_[mime] || 'mp3'));
+  return whisperBlob_(Utilities.newBlob(Utilities.base64Decode(part.inline_data.data), mime, 'recording.' + (GROQ_AUDIO_EXT_[mime] || 'mp3')), key);
+}
+
+/** Gửi 1 file ghi âm (Blob) cho Groq Whisper; null nếu lỗi. */
+function whisperBlob_(blob, key) {
+  key = key || PropertiesService.getScriptProperties().getProperty('GROQ_API_KEY');
+  if (!key || GROQ_DOWN_) return null;
   const resp = UrlFetchApp.fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'post', headers: { Authorization: 'Bearer ' + key },
     payload: { file: blob, model: 'whisper-large-v3', language: 'en', response_format: 'verbose_json', 'timestamp_granularities[]': 'word', temperature: '0',
@@ -2263,6 +2279,30 @@ function whisperTimed_(part) {
     return null;
   }
   try { return JSON.parse(resp.getContentText()); } catch (e) { return null; }
+}
+
+/**
+ * Bài Speaking nhiều file (VD mỗi câu 1 file): chép lời từng file bằng Whisper, đọc file nào gửi file đó (không gom
+ * cả bài vào bộ nhớ, không tải lên Gemini). '' nếu thiếu khoá Groq hoặc có file không chép được (24/12, thầy chọn).
+ */
+function whisperFileTranscript_(fileIdsStr) {
+  const ids = String(fileIdsStr || '').split(/[,\s]+/).filter(String);
+  const texts = [];
+  for (let i = 0; i < ids.length; i++) {
+    let f;
+    try { f = DriveApp.getFileById(ids[i]); } catch (e) { continue; }
+    const name = f.getName();
+    const gm = geminiMime_(f.getMimeType(), name);
+    if (!gm || !/^audio\//.test(gm)) continue; // ảnh chụp, file Word… của phần khác
+    if (f.getSize() > 24e6) return ''; // giới hạn của Groq: để thầy chấm tay
+    setRunStep_('chép lời Whisper "' + name + '" (' + (i + 1) + '/' + ids.length + '): ' + RUN_ROW_);
+    const ext = String(name).split('.').pop().toLowerCase();
+    const blob = f.getBlob().setName('recording.' + (GROQ_AUDIO_EXT_[gm] || ext || 'mp3'));
+    const j = whisperBlob_(blob);
+    if (!j) return '';
+    texts.push('[Recording ' + (texts.length + 1) + ': ' + name + '] ' + String(j.text || '').trim());
+  }
+  return texts.join('\n');
 }
 
 /** Bản chép lời Whisper của mọi file ghi âm (theo thứ tự nộp); '' nếu không chép được file nào. */

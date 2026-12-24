@@ -82,6 +82,8 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   đang chấm vào `RUN_ACTIVE_`, lượt bị dừng → `ROW_KILL_<submission>` +1; đủ `ROW_KILL_MAX_` (2) lần → "Cần kiểm tra tay",
   bỏ qua; "Chấm lại" (`portalRegrade_`) xoá bộ đếm. `2026-12-24.2`: Speaking ≥ `HEAVY_FILES_` (8) file chỉ bắt đầu chấm khi còn ≥ 5 phút
   (`HEAVY_MIN_LEFT_MS_`); không đủ thì "Chờ: … chấm ở lượt riêng" + `scheduleAiRetry_(1)` (aiRetryJob không đồng bộ, chấm ngay).
+  `2026-12-24.3` (thầy chọn): Speaking nhiều file không gửi ghi âm cho Gemini nữa — `whisperFileTranscript_` chép lời từng
+  file (đọc từng file, `whisperBlob_`), AI chấm từ bản chép lời (`fromTranscript`, P ước lượng).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

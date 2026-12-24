@@ -3378,3 +3378,30 @@ describe('Speaking with many recordings waits for its own grading run (24/12)', 
     expect(gs.heavyRow_(row(''))).toBe(false);
   });
 });
+
+describe('Speaking with many recordings is graded from a Whisper transcript (24/12)', () => {
+  it('transcribes each audio file in order and skips other files', () => {
+    const gs = load();
+    gs.setRunStep_ = () => undefined;
+    const files: Record<string, { name: string; mime: string; size: number }> = {
+      a: { name: 't1p1.m4a', mime: 'audio/mp4', size: 3e6 },
+      b: { name: 'answer sheet.jpg', mime: 'image/jpeg', size: 1e6 },
+      c: { name: 't1p2.mp3', mime: 'audio/mpeg', size: 2e6 },
+    };
+    gs.DriveApp = {
+      getFileById: (id: string) => ({
+        getName: () => files[id].name,
+        getMimeType: () => files[id].mime,
+        getSize: () => files[id].size,
+        getBlob: () => ({ setName: () => id }),
+      }),
+    };
+    const said: Record<string, string> = { a: 'I live in Hanoi.', c: 'I like football.' };
+    gs.whisperBlob_ = (blobId: string) => ({ text: said[blobId] });
+    expect(gs.whisperFileTranscript_('a,b,c')).toBe(
+      '[Recording 1: t1p1.m4a] I live in Hanoi.\n[Recording 2: t1p2.mp3] I like football.',
+    );
+    gs.whisperBlob_ = () => null;
+    expect(gs.whisperFileTranscript_('a,c')).toBe('');
+  });
+});
