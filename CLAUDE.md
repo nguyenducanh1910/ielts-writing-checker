@@ -90,6 +90,8 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   chờ Gemini tới `GEMINI_WAIT_MS_` (2 giờ từ lúc nộp) rồi mới chấm từ bản chép lời; hướng dẫn giao bài Speaking "mỗi Part
   1 file"; HS nộp ≥ 8 file → email nhắc `tooManyFiles` (vẫn chấm); "Chọn N bài AI chấm chắc tay" (`markConfident_`: hoặc
   hội đồng AI thống nhất khi chưa đủ bài cũ; bài có cờ không bao giờ được chọn).
+  `2026-12-24.5`: ghi âm > 45MB (Minh Đức Tran, 59MB) tải lên Gemini từng phần 16 MiB (`uploadGeminiFileChunked_`: Drive
+  `alt=media` + `Range`, giữ Blob; tối đa `GEMINI_CHUNKED_MAX_` 400MB); bài "quá lớn" tự xếp chấm lại khi đổi bản (`recheckWritingSkips_`).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

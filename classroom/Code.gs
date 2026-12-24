@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-24.4';
+const CLASSROOM_VERSION = '2026-12-24.5';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -3407,10 +3407,12 @@ function collectFileParts_(fileIdsCsv, displayText, opts) {
       const props = PropertiesService.getScriptProperties();
       const tryKey = 'GEMINI_UP_TRY_' + id;
       const tries = Number(props.getProperty(tryKey) || 0);
-      if (size <= GEMINI_UPLOAD_MAX_ && tries < 2) {
+      if (size <= GEMINI_CHUNKED_MAX_ && tries < 2) {
         props.setProperty(tryKey, String(tries + 1));
         try {
-          const uri = uploadGeminiFile_(f.getBlob(), gm, name, size);
+          // > 45MB: UrlFetch không gửi được cả file một lần → đọc và gửi từng phần 16MB
+          const uri = size <= GEMINI_UPLOAD_MAX_ ? uploadGeminiFile_(f.getBlob(), gm, name, size)
+            : uploadGeminiFileChunked_(id, gm, name, size);
           props.deleteProperty(tryKey);
           parts.push({ text: '[File: ' + name + ']' });
           parts.push({ file_data: { mime_type: gm, file_uri: uri } });
@@ -3430,6 +3432,55 @@ function collectFileParts_(fileIdsCsv, displayText, opts) {
 
 /** File lớn hơn mức nhúng trực tiếp: tải lên Gemini Files API (UrlFetchApp gửi tối đa ~50MB mỗi lần). */
 const GEMINI_UPLOAD_MAX_ = 45e6;
+const GEMINI_CHUNKED_MAX_ = 400e6; // file lớn hơn: thời gian tải vượt 1 lượt chạy
+const GEMINI_CHUNK_ = 16 * 1024 * 1024; // bội số của 8 MiB (Gemini yêu cầu mỗi phần trừ phần cuối)
+
+// File ghi âm/video > 45MB (VD 59MB, 24/12): đọc từng đoạn từ Drive (Range) và gửi từng phần lên Gemini.
+// Mỗi đoạn giữ ở dạng Blob (không đổi thành mảng byte) để không hết bộ nhớ.
+function uploadGeminiFileChunked_(fileId, mime, name, size) {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) throw new Error('Chưa có Gemini API key');
+  const start = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/upload/v1beta/files', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: {
+      'x-goog-api-key': key, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(size), 'X-Goog-Upload-Header-Content-Type': mime,
+    },
+    payload: JSON.stringify({ file: { display_name: String(name).slice(0, 100) } }),
+  });
+  const h = start.getHeaders() || {};
+  const urlKey = Object.keys(h).find(k => k.toLowerCase() === 'x-goog-upload-url');
+  const url = urlKey ? h[urlKey] : '';
+  if (!url) throw new Error('Gemini không mở được phiên tải file (' + start.getResponseCode() + ')');
+  const token = ScriptApp.getOAuthToken();
+  const driveUrl = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media&supportsAllDrives=true';
+  let up = null;
+  for (let off = 0; off < size; off += GEMINI_CHUNK_) {
+    const end = Math.min(size, off + GEMINI_CHUNK_) - 1;
+    setRunStep_('chấm ' + (RUN_ROW_ || 'bài') + ': tải "' + name + '" lên Gemini ' + Math.round(end / 1e6) + '/' + Math.round(size / 1e6) + 'MB');
+    const part = withRetry_(() => {
+      const res = UrlFetchApp.fetch(driveUrl, { headers: { Authorization: 'Bearer ' + token, Range: 'bytes=' + off + '-' + end }, muteHttpExceptions: true });
+      if (res.getResponseCode() !== 206 && res.getResponseCode() !== 200) throw new Error('Drive đọc file lỗi ' + res.getResponseCode());
+      return res.getBlob();
+    });
+    const last = end === size - 1;
+    up = UrlFetchApp.fetch(url, {
+      method: 'post', contentType: mime, muteHttpExceptions: true, payload: part,
+      headers: { 'X-Goog-Upload-Offset': String(off), 'X-Goog-Upload-Command': last ? 'upload, finalize' : 'upload' },
+    });
+    if (up.getResponseCode() !== 200) throw new Error('Gemini nhận file lỗi ' + up.getResponseCode() + ': ' + up.getContentText().slice(0, 200));
+  }
+  let file = JSON.parse(up.getContentText()).file || {};
+  for (let k = 0; k < 10 && file.state === 'PROCESSING'; k++) {
+    Utilities.sleep(3000);
+    const g = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/' + file.name, {
+      headers: { 'x-goog-api-key': key }, muteHttpExceptions: true,
+    });
+    if (g.getResponseCode() === 200) file = JSON.parse(g.getContentText());
+  }
+  if (!file.uri || file.state === 'FAILED' || file.state === 'PROCESSING') throw new Error('Gemini chưa xử lý xong file (' + (file.state || '?') + ')');
+  return file.uri;
+}
 /** Nhúng trực tiếp (base64) tối đa chừng này mỗi bài; file lớn hơn đi qua Files API (tránh hết bộ nhớ). */
 const GEMINI_INLINE_MAX_ = 7e6;
 function uploadGeminiFile_(blob, mime, name, size) {

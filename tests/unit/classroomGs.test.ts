@@ -3480,3 +3480,60 @@ describe('AI grading run every 10 minutes (24/12)', () => {
     expect(m.html).toContain('mỗi Part thành 1 file');
   });
 });
+
+describe('recordings over 45MB go up to Gemini in parts (24/12)', () => {
+  it('reads the Drive file in 16 MiB ranges and sends each part at its offset, finalizing the last', () => {
+    const props = memoryProps();
+    props.data.GEMINI_API_KEY = 'k';
+    const calls: Array<{ url: string; o: Record<string, any> }> = [];
+    const size = 59e6;
+    const gs = load({
+      PropertiesService: props.service,
+      ScriptApp: { getOAuthToken: () => 'tok' },
+      Utilities: { sleep: () => undefined },
+      UrlFetchApp: {
+        fetch: (url: string, o: Record<string, any> = {}) => {
+          calls.push({ url, o });
+          if (url.includes('/upload/v1beta/files'))
+            return {
+              getHeaders: () => ({ 'X-Goog-Upload-URL': 'https://up/1' }),
+              getResponseCode: () => 200,
+            };
+          if (url.includes('drive/v3'))
+            return { getResponseCode: () => 206, getBlob: () => ({ range: o.headers.Range }) };
+          return {
+            getResponseCode: () => 200,
+            getContentText: () => JSON.stringify({ file: { uri: 'gs://f', state: 'ACTIVE' } }),
+          };
+        },
+      },
+    });
+    Object.assign(gs, { setRunStep_: () => undefined });
+    expect(gs.uploadGeminiFileChunked_('FID', 'audio/mp4', 'Recording (56).m4a', size)).toBe(
+      'gs://f',
+    );
+    const drive = calls.filter((c) => c.url.includes('drive/v3'));
+    const ups = calls.filter((c) => c.url === 'https://up/1');
+    const C = 16 * 1024 * 1024;
+    expect(drive.map((c) => c.o.headers.Range)).toEqual([
+      `bytes=0-${C - 1}`,
+      `bytes=${C}-${2 * C - 1}`,
+      `bytes=${2 * C}-${3 * C - 1}`,
+      `bytes=${3 * C}-${size - 1}`,
+    ]);
+    expect(drive[0].o.headers.Authorization).toBe('Bearer tok');
+    expect(ups.map((c) => c.o.headers['X-Goog-Upload-Offset'])).toEqual([
+      '0',
+      String(C),
+      String(2 * C),
+      String(3 * C),
+    ]);
+    expect(ups.map((c) => c.o.headers['X-Goog-Upload-Command'])).toEqual([
+      'upload',
+      'upload',
+      'upload',
+      'upload, finalize',
+    ]);
+    expect(ups[1].o.payload).toEqual({ range: `bytes=${C}-${2 * C - 1}` });
+  });
+});
