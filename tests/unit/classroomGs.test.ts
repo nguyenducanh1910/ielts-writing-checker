@@ -3338,3 +3338,28 @@ describe('Listening paper and teacher book read on 21/12', () => {
     expect(info['19'].text).toContain('vote as often');
   });
 });
+
+describe('A submission that keeps killing the run (24/12)', () => {
+  it('counts the kill against the row that was being graded', () => {
+    const gs = load();
+    const props = memoryProps();
+    gs.PropertiesService = props.service;
+    const sp = props.service.getScriptProperties();
+    gs.log_ = () => undefined;
+    gs.Utilities = { formatDate: () => '13:06 24/12' };
+    gs.runStart_('hourly');
+    vm.runInContext("RUN_ROW_ID_ = 'sub-1'", gs);
+    gs.setRunStep_('chấm AI: Ly — L32 LS — Speaking');
+    expect(JSON.parse(sp.getProperty('RUN_ACTIVE_hourly') ?? '{}').row).toBe('sub-1');
+    // The run dies; the next run of the same job starts more than 7 minutes later
+    const info = JSON.parse(sp.getProperty('RUN_ACTIVE_hourly') ?? '{}');
+    info.at = new Date(Date.now() - 8 * 60000).toISOString();
+    sp.setProperty('RUN_ACTIVE_hourly', JSON.stringify(info));
+    gs.runStart_('hourly');
+    expect(gs.rowKills_('sub-1')).toBe(1);
+    // After a row finishes, a later death is not blamed on it
+    vm.runInContext("RUN_ROW_ID_ = 'sub-1'", gs);
+    gs.clearRunRow_();
+    expect(JSON.parse(sp.getProperty('RUN_ACTIVE_hourly') ?? '{}').row).toBe('');
+  });
+});

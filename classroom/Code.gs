@@ -105,7 +105,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-21.1';
+const CLASSROOM_VERSION = '2026-12-24.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -324,6 +324,11 @@ function trackRun_(fn, name) {
 // cho code) và cảnh báo khi lâu không có lượt chạy mỗi giờ nào xong ----
 let RUN_NAME_ = '';
 let RUN_ROW_ = '';
+/** Submission ID của bài AI đang chấm (ghi vào RUN_ACTIVE_ để biết bài nào làm lượt chạy bị dừng). */
+let RUN_ROW_ID_ = '';
+/** Bài làm lượt chạy bị Google dừng (quá 6 phút / hết bộ nhớ) chừng này lần thì bỏ qua, ghi "Cần kiểm tra tay"
+ *  (24/12: 1 bài Speaking 20 file làm chết lượt 2h06, 12h30, 13h06 — mỗi lượt sau lại chấm nó đầu tiên). */
+const ROW_KILL_MAX_ = 2;
 /** Quá chừng này không có lượt mỗi giờ nào chạy xong: hệ thống coi như đang dừng và cảnh báo. */
 const RUN_STALE_HOURS = 2;
 
@@ -340,6 +345,7 @@ function runStart_(name) {
         ' bị dừng giữa chừng (hết bộ nhớ hoặc quá 6 phút)' + (info.step ? ' — đang ở bước: ' + info.step : '') + '.';
       log_('Lượt chạy bị dừng', msg);
       p.setProperty('RUN_LAST_CRASH', JSON.stringify({ name, at: info.at, step: info.step || '', msg }));
+      if (info.row) p.setProperty('ROW_KILL_' + info.row, String(rowKills_(info.row) + 1));
     }
   }
   RUN_NAME_ = name;
@@ -363,8 +369,21 @@ function setRunStep_(step) {
     let info = {};
     try { info = JSON.parse(p.getProperty(key) || '{}'); } catch (e) { /* bỏ qua */ }
     info.step = String(step).slice(0, 300);
+    info.row = RUN_ROW_ID_ || '';
     p.setProperty(key, JSON.stringify(info));
   } catch (e) { /* bỏ qua */ }
+}
+
+/** Số lần bài này làm lượt chạy bị dừng giữa chừng. */
+function rowKills_(subId) {
+  return Number(PropertiesService.getScriptProperties().getProperty('ROW_KILL_' + subId) || 0);
+}
+
+/** Xong bài AI đang chấm: lượt bị dừng sau đó không đổ cho bài này. */
+function clearRunRow_() {
+  if (!RUN_ROW_ID_) return;
+  RUN_ROW_ID_ = '';
+  setRunStep_('xong bài AI, làm tiếp');
 }
 
 function runErrorText_(name, e, ms) {
@@ -1484,6 +1503,7 @@ function gradeAll_(opts) {
   subT.gradeBuf = {};
   try {
   for (let i = 0; i < subT.rows.length; i++) {
+    clearRunRow_(); // bài AI trước kết thúc bằng "continue" (quá tải, chờ…): không đổ lỗi cho nó nữa
     if (timeUp_()) break;
     // Bài chấm bằng AI tốn thời gian và lượt gọi: ghi ngay các dòng đang chờ để không mất nếu lượt chạy bị ngắt
     if (Object.keys(subT.gradeBuf).length >= 25) flushGrades_(subT);
@@ -1516,7 +1536,17 @@ function gradeAll_(opts) {
     if (narrow && rlForm && !rlQuick && /^Chờ:/.test(gs)) continue;
     if ((isAI || isWeb) && nAI >= cfg.maxAi) continue;
     if ((isAI || isWeb) && noTimeForAi_()) { nLater++; continue; } // để lượt sau, tránh bị Google dừng ở 6 phút
-    if (isAI || isWeb) setRunStep_((isWeb ? 'gửi Writing lên web: ' : 'chấm AI: ') + RUN_ROW_); // lượt bị dừng sẽ ghi bước này
+    if (isAI || isWeb) {
+      const subId = String(r[S['Submission ID']] || '');
+      const kills = subId ? rowKills_(subId) : 0;
+      if (kills >= ROW_KILL_MAX_) {
+        nErr++;
+        writeGrade_(subT, i, { status: 'Cần kiểm tra tay: lượt chạy bị dừng ' + kills + ' lần khi chấm bài này (nhiều file / file ghi âm lớn, AI chấm quá 6 phút). Bấm "Chấm lại" để thử lần nữa hoặc chấm tay.', stamp: true });
+        continue;
+      }
+      RUN_ROW_ID_ = subId;
+      setRunStep_((isWeb ? 'gửi Writing lên web: ' : 'chấm AI: ') + RUN_ROW_); // lượt bị dừng sẽ ghi bước này
+    }
     if (opts.quick && (isAI || isWeb) && /^Chờ:/.test(gs)) continue;
     if ((stoppedByQuota || aiDown) && (isAI || (isRL && !rlForm))) { if (aiDown && isAI) nWait++; continue; } // phần cần AI để lần sau, phần khác chấm tiếp
 
@@ -1554,6 +1584,7 @@ function gradeAll_(opts) {
       result = { status: 'Lỗi: ' + String(e.message).replace(/, sẽ chấm lại lần sau$/, ' sau ' + AI_EMPTY_MAX_ + ' lần thử').slice(0, 200), stamp: true };
       if (!(e instanceof PermanentError) && !(e instanceof AiEmptyError)) log_('Lỗi chấm ' + r[S['Học sinh']] + ' - ' + r[S['Bài tập']], e.stack || e.message);
     }
+    clearRunRow_();
     if (result.skip) continue; // chưa có gì để chấm (không ghi gì)
     writeGrade_(subT, i, result);
     if (result.usedAI || (!result.noAI && !isRL)) flushGrades_(subT);
@@ -1561,6 +1592,7 @@ function gradeAll_(opts) {
     if (notice) queueNotice_(notices, r, cw, notice, result.missingTask || skill);
   }
   } finally {
+    clearRunRow_();
     flushGrades_(subT);
     subT.gradeBuf = null;
   }
@@ -8138,6 +8170,7 @@ function portalRegrade_(p) {
   const { t, i, r } = pFindSub_(p.id);
   if (r[S['Đã gửi lúc']]) throw new PortalError('bad_request', 'Bài này đã gửi kết quả cho học sinh.');
   t.sh.getRange(i + 2, S['Trạng thái chấm'] + 1, 1, 2).setValues([['Chờ chấm', '']]);
+  PropertiesService.getScriptProperties().deleteProperty('ROW_KILL_' + String(p.id)); // thầy cho thử lại
   return { message: 'Hệ thống sẽ chấm lại bài này ở lần chạy tự động kế tiếp (trong vòng 1 giờ).' };
 }
 

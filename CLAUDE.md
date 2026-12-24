@@ -77,6 +77,10 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
 - **16/12 2h sáng:** lượt đầy đủ 2h bị Google dừng ở bước hội đồng chấm Speaking (Whisper + AI chữ sau khi Gemini đã
   chấm). Sửa `2026-12-16.2`: `COUNCIL_MIN_LEFT_MS` 150s, `COUNCIL_JUDGE_MIN_LEFT_MS` 75s trước AI chữ, file ghi âm
   > ~4,5 MB bỏ hội đồng, `COUNCIL_TRY_<submission>`: bài làm lượt chạy chết ở bước hội đồng thì lần sau chỉ Gemini chấm.
+- **24/12 2h06 – 14h49:** 1 bài Speaking (Ly Nguyễn, K230 L32 LS, 20 file, ghi âm phải tải lên Gemini) làm chết lượt 2h06,
+  12h30, 13h06; mỗi lượt sau lại chấm nó đầu tiên → cảnh báo "hệ thống dừng". Sửa `2026-12-24.1`: `RUN_ROW_ID_` ghi bài AI
+  đang chấm vào `RUN_ACTIVE_`, lượt bị dừng → `ROW_KILL_<submission>` +1; đủ `ROW_KILL_MAX_` (2) lần → "Cần kiểm tra tay",
+  bỏ qua; "Chấm lại" (`portalRegrade_`) xoá bộ đếm.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 
