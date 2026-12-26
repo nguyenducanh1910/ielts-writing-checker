@@ -294,6 +294,13 @@ function penalty(courseId: string, subs: Sub[]) {
 
 export function createClassroomMock(getSvc: () => MemoryServices) {
   let state = seed(Date.now());
+  // 26/12: blind grading — the oldest Speaking result waiting for review, until the teacher scores it.
+  const blindDone = new Set<string>();
+  const blindId = () =>
+    state.subs
+      .filter((s) => s.gradeKind === 'review' && !s.sentAt && s.skill.startsWith('Speaking'))
+      .sort((a, b) => (a.turnedInAt || '').localeCompare(b.turnedInAt || ''))
+      .find((s) => !blindDone.has(s.id))?.id;
   const assignRows: Json[] = [
     {
       row: 3,
@@ -557,7 +564,12 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
       rows = rows
         .filter(pick[view])
         .sort((a, b) => (b.turnedInAt || b.dueAt).localeCompare(a.turnedInAt || a.dueAt));
+      const blind = blindDone.size ? [...blindDone][0] : blindId();
+      rows = rows.map((s) =>
+        s.id === blind && !blindDone.has(s.id) ? { ...s, blind: true, confident: false } : s,
+      );
       return {
+        blind: { total: 1, done: blindDone.size ? 1 : 0 },
         view,
         counts: c,
         total: rows.length,
@@ -631,6 +643,14 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
           : 'application/pdf',
         data: Buffer.from(docx ? 'PK fake docx' : '%PDF-1.4 fake').toString('base64'),
       };
+    },
+    'blind.save': (p) => {
+      const s = findSub(p.id);
+      const band = Number(p.band);
+      if (!(band >= 0 && band <= 9) || Math.round(band * 2) !== band * 2)
+        fail('bad_request', 'Band từ 0 đến 9, bước 0.5.');
+      blindDone.add(s.id);
+      return { ai: Number(s.band), band, message: `Đã lưu. AI chấm ${s.band}.` };
     },
     'submissions.approveMany': (p) => {
       const ids = Array.isArray(p.ids) ? p.ids.map(String) : [];
@@ -1006,6 +1026,7 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
   return {
     reset() {
       state = seed(Date.now());
+      blindDone.clear();
       clientErrors.length = 0;
       uploaded.length = 0;
     },

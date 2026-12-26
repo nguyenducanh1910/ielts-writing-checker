@@ -2163,6 +2163,15 @@ a.cl-stat:hover {
   font-weight: 700;
   color: var(--primary);
 }
+/* 26/12: bài chấm mù — band AI ẩn */
+.cl-band-blind {
+  font-family: inherit;
+  font-size: 0.85em;
+  color: var(--muted, #555);
+  border: 1px dashed currentColor;
+  border-radius: 4px;
+  padding: 0 6px;
+}
 
 .cl-time {
   font-size: 0.84rem;

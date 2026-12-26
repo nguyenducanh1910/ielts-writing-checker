@@ -461,3 +461,19 @@ Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồ
 - **File ghi âm rất lớn** (trên 45MB, tới 400MB) giờ được tải lên Gemini từng phần nên vẫn chấm tự động, không cần nhờ HS nộp lại.
 - AI không bắt đầu lần chấm mới khi lượt chạy sắp hết 6 phút: bài được chấm ở lượt kế tiếp thay vì làm lượt chạy bị ngắt.
 - Bài nhiều file ghi âm được chép lời dần qua nhiều lượt (mỗi lượt làm tiếp phần còn lại) thay vì phải xong trong 1 lượt.
+
+## 37. Sáu cải tiến sau 2 bài Final K230 (2026-12-26.1)
+
+- **Tải tất cả phiếu nhận xét một lần:** trang Bài nộp, chọn một bài tập ở ô "Bài tập", bấm "Tải tất cả phiếu nhận xét (.zip)".
+  Mỗi phiếu là bản PDF học sinh nhận, tên file có tên học sinh. Với Writing chấm trên web: trang "Read all" (lọc trạng thái
+  Scored, theo lớp/đề) có nút "Tải N phiếu nhận xét Word (.zip)".
+- **Gemini bớt quá tải trên web Writing:** mỗi lượt chấm tối đa 3 bài rồi hẹn lượt sau sau 1 phút; Gemini báo hết lượt thì
+  dừng ngay, không chuyển hàng loạt bài sang model phụ.
+- **Hội đồng chấm Speaking bớt cờ thừa:** các AI lệch nhau 1 band vẫn lấy mức giữa nhưng không còn ghi "thầy nên xem";
+  chỉ gắn cờ khi lệch từ 1,5 band.
+- **Chấm mù mỗi tuần 3 bài Speaking:** trang Bài nộp chọn ngẫu nhiên 3 bài đang chờ duyệt, ghi "Chấm mù" thay cho band.
+  Thầy nghe bài, nhập band của thầy rồi mới thấy band và nhận xét của AI. Kết quả lưu ở sheet "Chấm mù"; trang Tổng quan hiện
+  dòng "Speaking chấm mù" là số đo độ lệch AI đáng tin nhất (dòng cũ luôn gần 100% vì thầy duyệt không sửa thì band thầy = band AI).
+- **Trang Luyện thêm gọn hơn:** ẩn "Luyện nói (AI chấm ngay)" và "Chép chính tả" (tháng 12 gần như không ai dùng). Bật lại ở
+  sheet Cấu hình: "Luyện thêm: phòng luyện nói", "Luyện thêm: chép chính tả". Email ôn tập Chủ nhật có nút "Làm lại các câu sai này".
+- **Báo cáo sáng** thêm mục "Nộp thiếu quá 3 ngày chưa sửa": học sinh đã được báo mà chưa sửa file, thầy nhắc trên lớp.

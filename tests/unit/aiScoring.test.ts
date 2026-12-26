@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { backupAis, runAiJobs, scoreWithBackups } from '../../apps-script/src/aiScoring';
+import {
+  backupAis,
+  JOBS_PER_RUN,
+  runAiJobs,
+  scoreWithBackups,
+} from '../../apps-script/src/aiScoring';
 import { createCtx } from '../../apps-script/src/context';
 import type { HttpRequest } from '../../apps-script/src/services';
 import {
@@ -378,6 +383,39 @@ describe('automatic scoring (free: pasted Claude draft + Gemini)', () => {
     expect(runAiJobs(app.svc)).toMatchObject({ done: 1, failed: 0, left: 0 });
     const item = app.call('admin.queue', {}, admin).items.find((i: any) => i.id === essayId);
     expect(item.ai.status).toBe('done');
+  });
+
+  it('grades at most a few essays per run and stops when Gemini rate-limits (26/12)', () => {
+    const { app, admin, essayId } = prepare();
+    app.call('admin.ai.saveSettings', { geminiKey: KEY }, admin);
+    const ids = app.call('admin.queue', {}, admin).items.map((i: any) => i.id);
+    // Queue the same essays twice over so there are more jobs than one run takes.
+    const all = [essayId, ...ids.filter((x: string) => x !== essayId)];
+    app.call('admin.ai.queue', { essayIds: all }, admin);
+    const jobs = () => app.db().find('AiJobs', (j) => j.status === 'queued').length;
+    const before = jobs();
+    const extra = Math.max(0, JOBS_PER_RUN + 1 - before);
+    for (let k = 0; k < extra; k++)
+      createCtx(app.svc).db.insert('AiJobs', {
+        id: 'extra' + k,
+        essay_id: essayId,
+        status: 'queued',
+        step: '',
+        error: '',
+        warnings: '',
+        usage_json: '',
+        created_at: new Date(app.svc.now().getTime() + k).toISOString(),
+        updated_at: app.svc.now().toISOString(),
+      } as any);
+    const res = runAiJobs(app.svc);
+    expect(res.done).toBe(JOBS_PER_RUN);
+    expect(res.left).toBeGreaterThan(0);
+    expect(app.svc.scheduled).toContain('aiJob');
+    // A 429 on the main model: the run stops after that essay.
+    const ok = app.svc.http.handler;
+    app.svc.http.handler = (r) =>
+      r.url.includes('gemini-flash-latest') ? { status: 429, text: '{}' } : ok(r);
+    expect(runAiJobs(app.svc).done).toBe(1);
   });
 
   it('counts a failed AI job only while its essay still waits for a score', () => {

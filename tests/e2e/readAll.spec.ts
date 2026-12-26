@@ -81,3 +81,53 @@ test('the teacher reads every essay on one prompt on one page', async ({ page })
   await page.getByRole('link', { name: 'Read all 2 essays on this prompt' }).click();
   await expect(page.locator('article.read-essay')).toHaveCount(2);
 });
+
+test('the teacher downloads every scored feedback form as one zip (26/12)', async ({ page }) => {
+  await page.request.get(`${API}/__test/reset`);
+  const token = new URL(
+    (await loginLink(page, 'admin@example.com')).replace('#/', ''),
+  ).searchParams.get('token');
+  const admin = (await post(page, 'auth.exchange', { token })).sessionToken as string;
+  const config = await post(page, 'config.get', {});
+  const queue = await post(page, 'admin.queue', {}, admin);
+  const an = queue.students.find((s: any) => s.name === 'Nguyen Van An').id;
+  const topicId = config.topics.find((t: any) => t.label === 'Education').id;
+  const essay = await post(
+    page,
+    'admin.essays.create',
+    {
+      studentId: an,
+      taskType: 'task2',
+      topicId,
+      essayType: 'agree_disagree',
+      prompt: PROMPT,
+      body: 'Free university helps poor students study. '.repeat(30),
+    },
+    admin,
+  );
+  await post(
+    page,
+    'admin.saveScore',
+    {
+      essayId: essay.essayId ?? essay.id,
+      scores: { task: 6.5, coherence: 6, lexical: 6, grammar: 5.5 },
+      feedback: { task: 'Tốt.', coherence: 'Rõ ràng.', lexical: 'Ổn.', grammar: 'Chú ý thì.' },
+      generalComment: 'Bài làm khá.',
+      topicId,
+      essayType: 'agree_disagree',
+      errors: [],
+      rewrite: { required: false, dueDate: '', note: '' },
+      submit: true,
+      notifyAgain: false,
+      requestId: 'e2e-zip',
+    },
+    admin,
+  );
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
+  await page.goto('#/admin/read?status=scored');
+  const btn = page.getByTestId('feedback-zip');
+  await expect(btn).toHaveText(/^Tải \d+ phiếu nhận xét Word \(\.zip\)$/);
+  const [zip] = await Promise.all([page.waitForEvent('download'), btn.click()]);
+  expect(zip.suggestedFilename()).toMatch(/^Nhan xet - .+\.zip$/);
+});

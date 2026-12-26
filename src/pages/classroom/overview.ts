@@ -288,6 +288,25 @@ export function accuracyBlock(acc: AiAccuracy | null | undefined, writing: Sourc
             sp.n ? ` · thầy sửa ${sp.higher + sp.lower} bài (hạ ${sp.higher}, nâng ${sp.lower})` : '',
           )
         : null,
+      acc?.blind
+        ? h(
+            'li',
+            { 'data-testid': 'blind-accuracy' },
+            h('b', null, `Speaking chấm mù · ${acc.days} ngày`),
+            acc.blind.n
+              ? ` (${acc.blind.n} bài): ${biasText(acc.blind.bias)}${acc.blind.within === null ? '' : ` · ${acc.blind.within}% lệch không quá 0.5 band`}.`
+              : ': chưa có bài nào. Mỗi tuần trang Bài nộp chọn 3 bài Speaking để thầy chấm trước khi xem AI.',
+            acc.blind.n ? h('br') : null,
+            acc.blind.n
+              ? h(
+                  'small',
+                  { class: 'cl-muted' },
+                  'Số này đáng tin hơn dòng trên: thầy chấm trước khi thấy band AI. ',
+                  trustText(acc.blind.bias, acc.blind.within, acc.blind.n),
+                )
+              : null,
+          )
+        : null,
       writing
         ? line(
             'Writing (web)',

@@ -731,6 +731,83 @@ describe('class system code (classroom/Code.gs)', () => {
     ]);
   });
 
+  it('picks 3 Speaking results a week for blind grading and measures the AI on them (26/12)', () => {
+    const props = memoryProps();
+    const appended: unknown[][] = [];
+    const sheet = {
+      getLastRow: () => appended.length + 1,
+      appendRow: (r: unknown[]) => appended.push(r),
+      getRange: (_r: number, _c: number, n: number) => ({
+        getValues: () => appended.slice(0, n),
+        setValues: () => undefined,
+      }),
+    };
+    const gs = load({
+      PropertiesService: props.service,
+      SpreadsheetApp: { getActive: () => ({ getSheetByName: () => sheet }) },
+      Utilities: { formatDate: () => '2026-52' },
+    });
+    gs.initTable_ = () => sheet;
+    const view = (id: string, skill = 'Speaking', kind = 'review') => ({
+      id,
+      skill,
+      gradeKind: kind,
+      sentAt: '',
+      band: '6',
+    });
+    const views = [
+      view('a'),
+      view('b'),
+      view('c'),
+      view('d'),
+      view('w', 'Writing'),
+      view('s', 'Speaking', 'sent'),
+    ];
+    const st = gs.blindWeek_(views);
+    expect(st.ids).toHaveLength(3);
+    expect(st.ids.every((id: string) => 'abcd'.includes(id))).toBe(true);
+    // Same week: same picks.
+    expect(gs.blindWeek_(views).ids).toEqual(st.ids);
+    // A pick approved before blind grading is replaced.
+    const left = views.filter((v) => v.id !== st.ids[0]);
+    const st2 = gs.blindWeek_(left);
+    expect(st2.ids).toHaveLength(3);
+    expect(st2.ids).not.toContain(st.ids[0]);
+
+    const S = gs.__.S;
+    const row: unknown[] = new Array(40).fill('');
+    row[S['Submission ID']] = st2.ids[0];
+    row[S['Band']] = 6.5;
+    row[S['Học sinh']] = 'An';
+    gs.pFindSub_ = () => ({ r: row });
+    expect(() => gs.portalBlindSave_({ id: st2.ids[0], band: '6.3' })).toThrow(/bước 0.5/);
+    const res = gs.portalBlindSave_({ id: st2.ids[0], band: '6' });
+    expect(res.message).toContain('cao hơn thầy 0.5');
+    expect(() => gs.portalBlindSave_({ id: st2.ids[0], band: '6' })).toThrow(/chấm mù bài này rồi/);
+    appended[0][1] = vm.runInContext('new Date()', gs);
+    const acc = gs.blindAccuracy_();
+    expect(acc).toMatchObject({ n: 1, bias: 0.5, within: 100, exact: 0 });
+  });
+
+  it('lists students who left work incomplete for over 3 days in the morning report (26/12)', () => {
+    const gs = load();
+    const S = gs.__.S;
+    const row = (name: string, daysAgo: number) => {
+      const r: unknown[] = new Array(40).fill('');
+      r[S['Học sinh']] = name;
+      r[S['Bài tập']] = 'L30 RW';
+      r[S['Kỹ năng']] = 'Writing';
+      r[S['Trạng thái chấm']] = 'Bỏ qua: HS chưa viết Task 2';
+      r[S['Chấm lúc']] = vm.runInContext(`new Date(Date.now() - ${daysAgo} * 86400e3)`, gs);
+      return r;
+    };
+    const t = gs.todoLists_([row('An', 1), row('Bình', 4), row('Chi', 20)], { remindMaxDays: 7 });
+    expect(t.incompleteOld.map((x: any) => x.student)).toEqual(['Bình']);
+    const html = gs.todoEmailSection_(t);
+    expect(html).toContain('Nộp thiếu quá 3 ngày');
+    expect(html).toContain('Bình — L30 RW · Writing (4 ngày)');
+  });
+
   it('re-checks Writing skipped as empty once per new version', () => {
     const props = memoryProps();
     const cells: Array<[number, unknown[]]> = [];
@@ -2858,12 +2935,21 @@ describe('class system code (classroom/Code.gs)', () => {
     };
     const audio = [{ inline_data: { mime_type: 'audio/mpeg', data: 'AAAA' } }];
     const c = gs.speakingCouncil_(res, audio, [{ text: 'Q' }], { council: true });
-    expect(c.flagged).toBe(true);
+    // 26/12: a 1-band gap takes the middle band but is not flagged for the teacher.
+    expect(c.flagged).toBe(false);
     expect(res.criteria.FC.band).toBe(6); // 7 (Gemini), 6 (text AI), 6 (counts) -> 6
     expect(res.criteria.LR.band).toBe(6); // 6 vs 5.5: within 0.5, unchanged
     expect(res.criteria.P.band).toBe(6);
     expect(c.changed).toEqual(['FC 7→6']);
-    expect(gs.councilLine_(c)).toContain('thầy nên xem');
+    expect(gs.councilLine_(c)).toContain('lệch ít');
+    expect(gs.councilLine_(c)).not.toContain('thầy nên xem');
+    // 1.5 bands apart: flagged.
+    const res2 = {
+      criteria: { FC: { band: 7.5 }, LR: { band: 6 }, GRA: { band: 6.5 }, P: { band: 6 } },
+    };
+    const c2 = gs.speakingCouncil_(res2, audio, [{ text: 'Q' }], { council: true });
+    expect(c2.flagged).toBe(true);
+    expect(gs.councilLine_(c2)).toContain('thầy nên xem');
     expect(gs.speakingCouncil_(res, audio, [], { council: false })).toBeNull();
   });
 
@@ -2921,6 +3007,14 @@ describe('class system code (classroom/Code.gs)', () => {
       { id: 'd1', topic: 'x', band: '5', words: 30 },
       { id: 'd2', topic: 'y', band: '5', words: 25 },
     ];
+    // 26/12: the speaking room and dictation are hidden unless the teacher turns them on.
+    gs.getConfig_ = () => ({ practiceSpeak: false, practiceDictation: false });
+    const hidden = gs.practicePlan_('a@x');
+    expect(hidden.showSpeaking).toBe(false);
+    expect(hidden.speaking).toEqual([]);
+    expect(hidden.dictation).toEqual([]);
+    expect(hidden.redo).toHaveLength(2);
+    gs.getConfig_ = () => ({ practiceSpeak: true, practiceDictation: true });
     const plan = gs.practicePlan_('a@x');
     expect(plan.weakest).toBe('Reading');
     expect(plan.redo.map((x: any) => x.q)).toEqual([5, 3]); // most frequent error first
@@ -3053,6 +3147,7 @@ describe('class system code (classroom/Code.gs)', () => {
       })),
     ];
     gs.teacherSpeakingFor_ = () => mine;
+    gs.getConfig_ = () => ({ practiceSpeak: true, practiceDictation: true });
     const sp = gs.practicePlan_('a@x').speaking;
     expect(sp).toHaveLength(13);
     expect(sp.slice(0, 10).map((x: any) => x.question)).toEqual([

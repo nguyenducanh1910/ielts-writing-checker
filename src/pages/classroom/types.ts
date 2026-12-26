@@ -140,6 +140,8 @@ export interface Submission {
   usualBand?: number;
   /** AI band within 0.5 of usualBand (at least 2 earlier results): safe to approve in bulk. */
   confident?: boolean;
+  /** 26/12: picked for this week's blind grading — band and AI feedback hidden until the teacher scores it. */
+  blind?: boolean;
 }
 
 export type SubmissionView =
@@ -158,6 +160,8 @@ export interface SubmissionList {
   rows: Submission[];
   classes: ClassInfo[];
   assignments: Array<{ id: string; title: string; className: string }>;
+  /** This week's blind grading: how many were picked, how many the teacher has scored. */
+  blind?: { total: number; done: number } | null;
 }
 
 export interface SubmissionFile {
@@ -211,6 +215,14 @@ export interface WaitingItem {
 
 export interface AiAccuracy {
   days: number;
+  /** 26/12: blind grading — the teacher's band entered before seeing the AI's. */
+  blind?: {
+    n: number;
+    bias: number | null;
+    within: number | null;
+    exact: number | null;
+    recent: Array<{ student: string; title: string; teacher: number; ai: number; at: string }>;
+  };
   /** Speaking council: each AI's own result against the teacher's band (older back ends: absent). */
   judges?: Array<{ name: string; n: number; bias: number; within: number }>;
   speaking: {

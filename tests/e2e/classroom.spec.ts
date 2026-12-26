@@ -144,6 +144,29 @@ test('teacher approves several Speaking results at once', async ({ page }) => {
     first.getByTestId('download-docx').click(),
   ]);
   expect(docx.suggestedFilename()).toMatch(/\.docx$/);
+  // 26/12: every feedback form of one assignment downloads as one .zip.
+  let zipped = false;
+  const options = page.getByLabel('Bài tập').locator('option');
+  for (let i = 1; i < (await options.count()) && !zipped; i++) {
+    await page.getByLabel('Bài tập').selectOption({ index: i });
+    const all = page.getByTestId('download-all');
+    await expect(all).toBeVisible();
+    const none = page.getByText('Bài tập này chưa có bài nào có phiếu nhận xét.');
+    const before = await none.count();
+    const dl = page.waitForEvent('download', { timeout: 20000 }).catch(() => null);
+    await all.click();
+    await expect
+      .poll(async () => (await none.count()) > before || !(await all.isDisabled()), {
+        timeout: 20000,
+      })
+      .toBe(true);
+    const got = (await none.count()) > before ? null : await dl;
+    if (got) {
+      expect(got.suggestedFilename()).toMatch(/^Nhan xet - .+\.zip$/);
+      zipped = true;
+    }
+  }
+  expect(zipped).toBe(true);
 });
 
 test('teacher grades one assignment now from the submissions page', async ({ page }) => {
@@ -264,4 +287,25 @@ test('teacher adds own Speaking questions for the practice room', async ({ page 
   await expect(box.getByRole('cell', { name: 'Do you like cooking?' })).toBeVisible();
   await box.getByRole('button', { name: 'Xoá' }).first().click();
   await expect(box.getByRole('button', { name: 'Xoá' })).toHaveCount(1);
+});
+
+test('blind grading hides the AI band until the teacher enters one (26/12)', async ({ page }) => {
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
+  await page.goto('#/lop/bai-nop?view=review');
+  await expect(page.getByText(/Chấm mù tuần này: 0\/1 bài/)).toBeVisible();
+  const blindCard = page.locator('.cl-sub', { has: page.locator('.cl-band-blind') });
+  await expect(blindCard).toHaveCount(1);
+  const who = (await blindCard.locator('.cl-sub-who b').textContent()) ?? '';
+  const card = page
+    .locator('.cl-sub', { has: page.locator('.cl-sub-who b', { hasText: who }) })
+    .first();
+  await card.locator('.cl-sub-head').click();
+  const box = card.getByTestId('blind');
+  await expect(box).toBeVisible();
+  await expect(card.getByLabel('Nhận xét tóm tắt (gửi cho học sinh)')).toHaveCount(0);
+  await box.getByLabel('Band của thầy').fill('6');
+  await box.getByRole('button', { name: 'Lưu band & xem kết quả AI' }).click();
+  await expect(page.getByText(/Đã lưu\. AI chấm/)).toBeVisible();
+  await expect(card.getByLabel('Nhận xét tóm tắt (gửi cho học sinh)')).toBeVisible();
 });

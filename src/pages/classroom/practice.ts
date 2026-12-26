@@ -25,6 +25,9 @@ export interface PracticePlan {
   }>;
   speaking?: Array<{ part: string; topic: string; question: string; teacher?: boolean }>;
   dictation?: Array<{ id: string; topic: string; band: string; words: number }>;
+  /** 26/12: the speaking room and dictation are off unless the teacher turns them on. */
+  showSpeaking?: boolean;
+  showDictation?: boolean;
   speakingLeft?: number;
   speakingPerDay?: number;
 }
@@ -262,15 +265,23 @@ export function practiceContent(d: PracticePlan): HTMLElement[] {
     d.redo?.length
       ? h('ol', { class: 'pr-list' }, ...d.redo.map(redoCard))
       : empty('3 tuần qua em không sai câu Reading/Listening nào đã có kết quả. Tốt lắm!'),
-    h('h2', null, '2. Luyện nói (AI chấm ngay)'),
-    leftLine,
-    d.speaking?.length
-      ? h('ol', { class: 'pr-list' }, ...d.speaking.map((x) => speakCard(x, left, showLeft)))
-      : empty('Chưa có câu hỏi forecast.'),
-    h('h2', null, '3. Chép chính tả Listening'),
-    d.dictation?.length
-      ? h('ol', { class: 'pr-list' }, ...d.dictation.map(dictCard))
-      : empty('Tuần này chưa có đoạn chép chính tả mới.'),
+    ...(d.showSpeaking === false
+      ? []
+      : [
+          h('h2', null, '2. Luyện nói (AI chấm ngay)'),
+          leftLine,
+          d.speaking?.length
+            ? h('ol', { class: 'pr-list' }, ...d.speaking.map((x) => speakCard(x, left, showLeft)))
+            : empty('Chưa có câu hỏi forecast.'),
+        ]),
+    ...(d.showDictation === false
+      ? []
+      : [
+          h('h2', null, `${d.showSpeaking === false ? 2 : 3}. Chép chính tả Listening`),
+          d.dictation?.length
+            ? h('ol', { class: 'pr-list' }, ...d.dictation.map(dictCard))
+            : empty('Tuần này chưa có đoạn chép chính tả mới.'),
+        ]),
   ];
 }
 

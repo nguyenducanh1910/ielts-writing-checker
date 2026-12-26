@@ -79,6 +79,12 @@ const geminiUrl = (model: string) =>
 
 /** Background runs stop taking new essays after this long (Apps Script stops at 6 minutes). */
 const JOB_BUDGET_MS = 3.5 * 60 * 1000;
+/**
+ * At most this many essays per run, then the next run a minute later (26/12). Grading 24 essays in a
+ * few minutes (~15–36k tokens each) went over Gemini's per-minute limit: on 25/12 21 of 49 essays fell
+ * back to the lighter model or Cohere. Spreading them out keeps the main model.
+ */
+export const JOBS_PER_RUN = 3;
 /** A job still "running" after this long was cut off: it is tried again. */
 const STALE_MS = 10 * 60 * 1000;
 export const QUEUE_MAX = 50;
@@ -790,6 +796,7 @@ export function runAiJobs(svc: Services) {
   if (!jobsReady(svc)) return { done, failed, left: 0 };
   for (;;) {
     if (Date.now() - start > JOB_BUDGET_MS) break;
+    if (done + failed >= JOBS_PER_RUN) break;
     const job = withLock(svc, (ctx) => {
       const nowMs = ctx.now.getTime();
       // Jobs cut off by the 6-minute limit go back to the queue.
@@ -821,6 +828,9 @@ export function runAiJobs(svc: Services) {
     try {
       scoreEssayWithAi(svc, job.essay_id, job.id);
       done++;
+      // Gemini said "rate limited": stop here and let the per-minute window pass (next run in ~1 min).
+      const after = withLock(svc, (ctx) => ctx.db.byId('AiJobs', job.id));
+      if (after && /giới hạn số lượt/.test(String(after.warnings ?? ''))) break;
     } catch (err) {
       failed++;
       const message = err instanceof ApiError ? err.message : `Lỗi: ${(err as Error).message}`;

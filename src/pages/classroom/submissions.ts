@@ -15,6 +15,7 @@ import {
   selectEl,
   toast,
 } from '../../ui/components';
+import { zipStore } from '../../ui/feedbackReport';
 import type { Submission, SubmissionFile, SubmissionList, SubmissionView } from './types';
 import { externalLink, gradeBadge, pageHeader, skillShort, submitBadge, viDateTime, webBadge } from './ui';
 
@@ -143,6 +144,41 @@ function downloadButtons(sub: Submission): HTMLElement {
   );
 }
 
+/**
+ * 26/12: chấm mù — thầy nghe bài và nhập band trước khi thấy band AI; band thầy nhập lưu ở sheet "Chấm mù"
+ * để đo độ lệch thật của AI (thầy duyệt không sửa thì band thầy = band AI, số đo cũ luôn 100% khớp).
+ */
+function blindBox(sub: Submission, onChange: (s: Submission) => void): HTMLElement {
+  const band = h('input', { type: 'number', name: 'blind-band', min: '0', max: '9', step: '0.5' });
+  const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Lưu band & xem kết quả AI');
+  btn.addEventListener(
+    'click',
+    () =>
+      void busy(btn, 'Đang lưu…', async () => {
+        try {
+          const r = await classroom<{ message: string }>('blind.save', {
+            id: sub.id,
+            band: band.value,
+          });
+          toast(r.message);
+          onChange({ ...sub, blind: false });
+        } catch (err) {
+          toast(err instanceof Error ? err.message : 'Lỗi', 'error');
+        }
+      }),
+  );
+  return h(
+    'div',
+    { class: 'cl-blind', 'data-testid': 'blind' },
+    notice(
+      'info',
+      'Bài chấm mù tuần này: thầy nghe bài, nhập band của thầy trước, rồi mới xem band và nhận xét của AI. Dùng để đo AI chấm lệch bao nhiêu.',
+    ),
+    field({ label: 'Band của thầy', control: band, hint: 'Bước 0.5' }),
+    h('div', { class: 'actions' }, btn),
+  );
+}
+
 function detail(sub: Submission, onChange: (s: Submission) => void): HTMLElement {
   const panel = h('div', { class: 'cl-detail' });
   const editable = !sub.sentAt && ['review', 'approved', 'graded'].includes(sub.gradeKind);
@@ -169,6 +205,11 @@ function detail(sub: Submission, onChange: (s: Submission) => void): HTMLElement
       ),
       h('p', null, writingScoreLink(sub.feedbackFile)),
     );
+    return panel;
+  }
+
+  if (sub.blind) {
+    panel.append(blindBox(sub, onChange));
     return panel;
   }
 
@@ -317,12 +358,14 @@ function card(sub: Submission, selected?: Set<string>, onSelect?: () => void): H
       h(
         'span',
         { class: 'cl-sub-meta' },
-        s.band
+        s.blind
+          ? h('span', { class: 'cl-band cl-band-blind' }, 'Chấm mù')
+          : s.band
           ? h('span', { class: 'cl-band' }, `Band ${s.band}`)
           : s.score
             ? h('span', { class: 'cl-band' }, s.score)
             : null,
-        s.usualBand !== undefined && s.gradeKind === 'review'
+        s.usualBand !== undefined && s.gradeKind === 'review' && !s.blind
           ? h(
               'span',
               {
@@ -350,6 +393,85 @@ function card(sub: Submission, selected?: Set<string>, onSelect?: () => void): H
   };
   render(sub, false);
   return el;
+}
+
+const hasDocFeedback = (s: Submission) => /^https:\/\/docs\.google\.com\//.test(s.feedbackFile);
+
+/** Tên file trong zip: tên học sinh có dấu (zip ghi tên UTF-8), không có ký tự cấm. */
+export function zipEntryName(s: Submission, used: Set<string>): string {
+  const clean = (x: string) => x.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = `${clean(s.student) || 'Hoc sinh'} - ${clean(s.skill)} - Nhận xét`;
+  let name = `${base}.pdf`;
+  for (let i = 2; used.has(name); i++) name = `${base} (${i}).pdf`;
+  used.add(name);
+  return name;
+}
+
+/**
+ * 26/12: tải phiếu nhận xét PDF của mọi bài trong một bài tập, gộp thành 1 file .zip. Mỗi phiếu là một
+ * lần gọi `submissions.download` (3 lần cùng lúc) nên không vướng giới hạn 6 phút của Google.
+ */
+function downloadAllButton(courseWorkId: string, title: string): HTMLElement {
+  const b = h(
+    'button',
+    { type: 'button', class: 'btn', 'data-testid': 'download-all' },
+    'Tải tất cả phiếu nhận xét (.zip)',
+  );
+  b.addEventListener('click', () => {
+    void (async () => {
+      const label = b.textContent ?? '';
+      b.disabled = true;
+      try {
+        const all = await classroom<SubmissionList>('submissions.list', { view: 'all', courseWorkId });
+        const subs = all.rows.filter(hasDocFeedback);
+        if (!subs.length) {
+          toast('Bài tập này chưa có bài nào có phiếu nhận xét.', 'error');
+          return;
+        }
+        const files: Array<{ name: string; data: Uint8Array }> = [];
+        const failed: string[] = [];
+        const used = new Set<string>();
+        let next = 0;
+        let done = 0;
+        const worker = async () => {
+          while (next < subs.length) {
+            const s = subs[next++];
+            try {
+              const r = await classroom<{ data: string }>('submissions.download', { id: s.id, format: 'pdf' });
+              files.push({ name: zipEntryName(s, used), data: Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)) });
+            } catch {
+              failed.push(s.student);
+            }
+            b.textContent = `Đang tạo ${++done}/${subs.length} phiếu…`;
+          }
+        };
+        b.textContent = `Đang tạo 0/${subs.length} phiếu…`;
+        await Promise.all([worker(), worker(), worker()]);
+        if (!files.length) {
+          toast('Không tạo được phiếu nào. Thử lại sau ít phút.', 'error');
+          return;
+        }
+        files.sort((x, y) => x.name.localeCompare(y.name, 'vi'));
+        const url = URL.createObjectURL(new Blob([zipStore(files) as BlobPart], { type: 'application/zip' }));
+        const zipName = (title || 'Bai tap').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+        const a = h('a', { href: url, download: `Nhan xet - ${zipName}.zip` });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        toast(
+          `Đã tải ${files.length} phiếu.` + (failed.length ? ` Không tạo được: ${failed.join(', ')}.` : ''),
+          failed.length ? 'error' : undefined,
+        );
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Lỗi', 'error');
+      } finally {
+        b.disabled = false;
+        b.textContent = label;
+      }
+    })();
+  });
+  return b;
 }
 
 export function submissionsPage(ctx: RouteContext): Node {
@@ -546,9 +668,17 @@ export function submissionsPage(ctx: RouteContext): Node {
         return [
           pageHeader(
             'Bài nộp',
-            'Duyệt Speaking và Writing, xử lý bài cần kiểm tra tay, xem ai chưa nộp.',
+            data.blind?.total
+              ? `Duyệt Speaking và Writing, xử lý bài cần kiểm tra tay, xem ai chưa nộp. Chấm mù tuần này: ${data.blind.done}/${data.blind.total} bài.`
+              : 'Duyệt Speaking và Writing, xử lý bài cần kiểm tra tay, xem ai chưa nộp.',
             gradeNow,
             sendAll,
+            filters.courseWorkId
+              ? downloadAllButton(
+                  filters.courseWorkId,
+                  data.assignments.find((a) => a.id === filters.courseWorkId)?.title ?? '',
+                )
+              : null,
           ),
           h(
             'nav',

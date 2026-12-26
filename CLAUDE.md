@@ -100,6 +100,13 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   lời từng file 6 giờ (`wft_<id>_<sửa lúc>`), hết giờ thì `TransientError` và chép tiếp ở lượt sau.
   `2026-12-25.1`: Phương (12 file) "Không chép lời được [lần 1/3]" sau khi bài Ly 20 file dùng hạn mức Whisper: Groq 429
   → `WHISPER_LIMITED_`, `whisperFileTranscript_` ném `TransientError` (chờ lượt sau, không tính lần lỗi).
+- **26/12 (`2026-12-26.1`, sau K230 Final):** web Writing `runAiJobs` tối đa `JOBS_PER_RUN` (3) bài/lượt, gặp cảnh báo "giới
+  hạn số lượt" thì dừng (25/12: 21/49 bài rơi xuống model phụ); hội đồng Speaking gắn cờ khi lệch ≥ `COUNCIL_FLAG_GAP` (1,5)
+  (`maxGap`), lệch ít vẫn lấy mức giữa; chấm mù `blindWeek_` (`BLIND_<tuần>`, 3 bài Speaking chờ duyệt, `v.blind` giấu band
+  ở trang Bài nộp, `blind.save` → sheet "Chấm mù", `blindAccuracy_` → `ai.accuracy.blind`); Luyện thêm ẩn phòng nói + chép chính
+  tả (`practiceSpeak`/`practiceDictation`, mặc định tắt), email Chủ nhật có nút tới Luyện thêm; báo cáo sáng `incompleteOld`
+  (nộp thiếu ≥ `INCOMPLETE_REPORT_DAYS` 3 ngày); tải zip: Bài nộp `downloadAllButton` (PDF qua `submissions.download`, 3 lượt
+  song song, chạy trong trình duyệt), Read all `feedbackZipButton` (Word, `src/pages/admin/bulkFeedback.ts`).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

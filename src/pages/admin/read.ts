@@ -9,6 +9,7 @@ import type { RouteContext } from '../../router';
 import { async, badge, busy, empty, errorBox, link, page } from '../../ui/components';
 import { formatDateTime, QUEUE_STATUS_LABELS, taskLabel } from '../../ui/format';
 import { remoteImage } from '../../ui/image';
+import { feedbackZipButton } from './bulkFeedback';
 import { filterQuery, NEXT_KEYS, queueFilters } from './queue';
 import type { QueueResponse, ReadItem } from './types';
 
@@ -33,7 +34,14 @@ export function readAllPage(ctx: RouteContext): Node {
       ({ queue, first }) => {
         const ids = queue.items.map((i) => i.id);
         if (!ids.length) return empty('No essays match these filters.');
-        return readView(queue, ids, first, filterQuery(q, NEXT_KEYS));
+        const title =
+          queue.assignments.find((a) => a.id === q.get('assignmentId'))?.title ??
+          q.get('classLabel') ??
+          'Writing';
+        return [
+          feedbackZipButton(queue.items, title),
+          ...readView(queue, ids, first, filterQuery(q, NEXT_KEYS)),
+        ];
       },
       'Loading the essays…',
     ),

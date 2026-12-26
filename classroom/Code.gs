@@ -31,6 +31,7 @@ const SH = {
   ITEM: 'Phân tích câu hỏi',
   PENMAP: 'Ghép tên HS',
   SPK: 'Mẫu Speaking',
+  BLIND: 'Chấm mù',
 };
 
 // Sheet "Đáp án": 4 cột đầu là đáp án; các cột sau lấy từ Teacher's Book (giáo viên sửa được)
@@ -105,7 +106,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-25.1';
+const CLASSROOM_VERSION = '2026-12-26.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -159,7 +160,9 @@ const CONFIG_DEFAULTS = [
   ['Gửi email ôn tập cuối tuần', true, 'Chủ nhật (cùng giờ báo cáo): gửi mỗi HS các câu R/L làm sai trong 7 ngày qua kèm giải thích, chuỗi nộp đúng hạn và tối đa 10 thẻ từ vựng'],
   ['Giao bài Luyện thêm hằng tuần', true, 'Thứ Hai: mỗi lớp 1 bài "Luyện thêm theo điểm yếu" (không hạn, không chấm, không phạt), link tới trang luyện riêng của từng em'],
   ['Sheet forecast Speaking (ID)', FORECAST_SHEET_DEFAULT, 'Sheet "Đề Speaking – Forecast (luyennoi)": câu hỏi cho phòng luyện nói'],
-  ['Hội đồng chấm Speaking', true, 'Sau khi Gemini chấm: Groq Whisper đo độ trôi chảy + 1 AI chữ chấm FC/LR/GRA; lệch > 0,5 band thì lấy mức giữa và đánh dấu "thầy nên xem" (cần khoá Groq)'],
+  ['Luyện thêm: phòng luyện nói', false, 'Hiện mục "Luyện nói (AI chấm ngay)" ở trang Luyện thêm của HS. Tắt từ 26/12 vì tháng 12 gần như không có HS dùng (bật lại bất cứ lúc nào)'],
+  ['Luyện thêm: chép chính tả', false, 'Hiện mục "Chép chính tả Listening" ở trang Luyện thêm của HS. Tắt từ 26/12 vì chưa có HS dùng'],
+  ['Hội đồng chấm Speaking', true, 'Sau khi Gemini chấm: Groq Whisper đo độ trôi chảy + 1 AI chữ chấm FC/LR/GRA; lệch > 0,5 band thì lấy mức giữa; lệch từ 1,5 band mới đánh dấu "thầy nên xem" (cần khoá Groq)'],
 ];
 
 const MAX_RUN_MS = 5 * 60 * 1000; // Apps Script giới hạn 6 phút / lần chạy
@@ -1003,6 +1006,8 @@ function getConfig_() {
     weeklyReview: bool('Gửi email ôn tập cuối tuần', true),
     council: bool('Hội đồng chấm Speaking', true),
     weeklyPractice: bool('Giao bài Luyện thêm hằng tuần', true),
+    practiceSpeak: bool('Luyện thêm: phòng luyện nói', false),
+    practiceDictation: bool('Luyện thêm: chép chính tả', false),
     forecastSheet: String(m['Sheet forecast Speaking (ID)'] || FORECAST_SHEET_DEFAULT).trim(),
     notifyIncomplete: bool('Báo HS ngay khi bài thiếu phần', true),
   };
@@ -2326,6 +2331,10 @@ function bandNum_(x) { const n = Number(x); return isNaN(n) ? NaN : Math.max(0, 
 // chấm FC/LR/GRA trên bản chép lời. Lệch > 0,5 band: lấy mức giữa và đánh dấu "thầy nên xem".
 // Phát âm (P) chỉ Gemini nghe được nên giữ điểm Gemini.
 const COUNCIL_GAP = 0.5;
+// 26/12: chỉ gắn cờ "thầy nên xem" khi các AI lệch nhau từ 1,5 band. Lệch 1 band (thường gặp: AI chấm từ bản
+// chép lời cao hơn Gemini ~0,4) vẫn lấy mức giữa nhưng không gắn cờ. Tháng 12: 13 bài gắn cờ / 7 bài thống nhất,
+// K230 Final 9/12 bài bị gắn cờ, cờ thành nhiễu.
+const COUNCIL_FLAG_GAP = 1.5;
 // 16/12 2h sáng: lượt chạy bị Google dừng đúng ở bước hội đồng (lượt đầy đủ, ít thời gian còn lại) → nới ngưỡng,
 // kiểm tra lại giờ trước AI chữ, và bài nào đã làm lượt chạy chết ở bước hội đồng thì lần sau chỉ Gemini chấm.
 const COUNCIL_MIN_LEFT_MS = 150 * 1000; // còn ít hơn 150 giây trong lượt chạy: bỏ qua hội đồng
@@ -2502,10 +2511,12 @@ function speakingCouncilRun_(res, audioParts, taskParts) {
   ['FC', 'LR', 'GRA', 'P'].forEach(k => { gem[k] = bandNum_(res.criteria && res.criteria[k] && res.criteria[k].band); });
   const metricFC = metricFcBand_(m);
   const changed = [];
+  let maxGap = 0;
   ['FC', 'LR', 'GRA'].forEach(k => {
     const votes = [gem[k], judge ? judge[k] : NaN].concat(k === 'FC' ? [metricFC] : []);
     const others = votes.slice(1).filter(x => !isNaN(x));
     if (isNaN(gem[k]) || !others.length) return;
+    others.forEach(x => { maxGap = Math.max(maxGap, Math.abs(x - gem[k])); });
     if (others.some(x => Math.abs(x - gem[k]) > COUNCIL_GAP)) {
       const mid = councilMid_(votes);
       if (!isNaN(mid) && mid !== gem[k]) {
@@ -2515,7 +2526,7 @@ function speakingCouncilRun_(res, audioParts, taskParts) {
     }
   });
   return { gemini: gem, judge, metrics: { wpm: m.wpm, pausesPerMin: m.pausesPerMin, fillersPerMin: m.fillersPerMin, minutes: m.minutes, words: m.words },
-    metricFC, changed, flagged: changed.length > 0 };
+    metricFC, changed, maxGap, flagged: maxGap >= COUNCIL_FLAG_GAP };
 }
 
 /** Dòng ngắn cho thầy (Trạng thái chấm / ô xem bài): số đo + điểm từng AI. */
@@ -2526,7 +2537,8 @@ function councilLine_(c) {
     ' · Gemini FC ' + c.gemini.FC + ' LR ' + c.gemini.LR + ' GRA ' + c.gemini.GRA +
     (j ? ' · ' + j.by + ' FC ' + j.FC + ' LR ' + j.LR + ' GRA ' + j.GRA : '') +
     (isNaN(c.metricFC) ? '' : ' · số đo FC ≈ ' + c.metricFC) +
-    (c.flagged ? ' · lệch > 0,5: ' + c.changed.join(', ') + ' (đã lấy mức giữa, thầy nên xem)' : ' · các AI khớp nhau');
+    (c.flagged ? ' · lệch từ 1,5 band: ' + c.changed.join(', ') + ' (đã lấy mức giữa, thầy nên xem)'
+      : c.changed.length ? ' · lệch ít (' + c.changed.join(', ') + ', đã lấy mức giữa)' : ' · các AI khớp nhau');
 }
 
 function applySubBands_(res) {
@@ -2971,6 +2983,7 @@ function aiAccuracy_() {
   const tz = Session.getScriptTimeZone();
   return {
     days: AI_ACC_DAYS_,
+    blind: (() => { try { return blindAccuracy_(); } catch (e) { return null; } })(),
     judges: councilAccuracy_(rows),
     speaking: {
       n: d.length,
@@ -2985,6 +2998,76 @@ function aiAccuracy_() {
         .map(g => ({ student: pStr_(g.x[K_['Học sinh']]), title: pStr_(g.x[K_['Bài tập']]), ai: Number(g.x[K_['AI Band']]),
           final: Number(g.x[K_['Band thầy']]), at: Utilities.formatDate(g.x[K_['Duyệt lúc']], tz, 'dd/MM') })),
     },
+  };
+}
+
+// ---- Chấm mù (26/12) ----
+// Độ lệch AI ở trên đo band thầy SAU KHI thấy band AI: thầy duyệt không sửa thì band thầy = band AI (tháng 12:
+// 100% khớp trên 128 bài, con số vô nghĩa). Mỗi tuần hệ thống chọn ngẫu nhiên BLIND_PER_WEEK_ bài Speaking
+// đang chờ duyệt; trang Bài nộp giấu band và nhận xét AI của các bài này cho đến khi thầy nhập band của mình.
+const BLIND_PER_WEEK_ = 3;
+const BLIND_HEADERS = ['Tuần', 'Chấm lúc', 'Submission ID', 'Lớp', 'Học sinh', 'Bài tập', 'Kỹ năng', 'Band thầy (chấm mù)', 'Band AI'];
+const BL_ = indexMap_(BLIND_HEADERS);
+function blindKey_() { return 'BLIND_' + weekKey_(); }
+/** Các bài chấm mù của tuần: { ids: [...], done: { id: true } }. Bổ sung cho đủ từ các bài đang chờ duyệt. */
+function blindWeek_(views) {
+  const props = PropertiesService.getScriptProperties();
+  let st;
+  try { st = JSON.parse(props.getProperty(blindKey_()) || 'null'); } catch (e) { st = null; }
+  st = st && Array.isArray(st.ids) ? st : { ids: [], done: {} };
+  st.done = st.done || {};
+  const pending = {};
+  views.forEach(v => { if (v.gradeKind === 'review' && !v.sentAt && /^Speaking/.test(v.skill) && v.band !== '') pending[v.id] = true; });
+  // Bài đã chọn mà thầy duyệt/gửi trước khi chấm mù: bỏ, chọn bài khác
+  const keep = st.ids.filter(id => st.done[id] || pending[id]);
+  let changed = keep.length !== st.ids.length;
+  const pool = Object.keys(pending).filter(id => keep.indexOf(id) < 0);
+  while (keep.length < BLIND_PER_WEEK_ && pool.length) {
+    keep.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    changed = true;
+  }
+  st.ids = keep;
+  if (changed) props.setProperty(blindKey_(), JSON.stringify(st));
+  return st;
+}
+/** Thầy nhập band chấm mù cho 1 bài: ghi sheet "Chấm mù", mở band AI. */
+function portalBlindSave_(p) {
+  const band = Number(p.band);
+  if (!(band >= 0 && band <= 9) || Math.round(band * 2) !== band * 2) throw new PortalError('bad_request', 'Band từ 0 đến 9, bước 0.5.');
+  const { r } = pFindSub_(p.id);
+  const id = String(r[S['Submission ID']]);
+  const props = PropertiesService.getScriptProperties();
+  let st;
+  try { st = JSON.parse(props.getProperty(blindKey_()) || 'null'); } catch (e) { st = null; }
+  if (!st || (st.ids || []).indexOf(id) < 0) throw new PortalError('bad_request', 'Bài này không nằm trong danh sách chấm mù tuần này.');
+  st.done = st.done || {};
+  if (st.done[id]) throw new PortalError('bad_request', 'Thầy đã chấm mù bài này rồi.');
+  const ai = r[S['Band']] === '' ? '' : Number(r[S['Band']]);
+  const sh = initTable_(SH.BLIND, BLIND_HEADERS);
+  sh.appendRow([weekKey_(), new Date(), id, r[S['Lớp']], r[S['Học sinh']], r[S['Bài tập']], r[S['Kỹ năng']], band, ai]);
+  st.done[id] = true;
+  props.setProperty(blindKey_(), JSON.stringify(st));
+  const diff = ai === '' ? null : Math.round((ai - band) * 10) / 10;
+  return { ai, band, message: ai === '' ? 'Đã lưu.' : 'Đã lưu. AI chấm ' + ai + (diff === 0 ? ' (khớp với thầy).' : ' (' + (diff > 0 ? 'cao' : 'thấp') + ' hơn thầy ' + Math.abs(diff) + ').') };
+}
+/** Độ lệch AI − thầy trên các bài chấm mù trong AI_ACC_DAYS_ ngày. */
+function blindAccuracy_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SH.BLIND);
+  if (!sh || sh.getLastRow() < 2) return { n: 0, bias: null, within: null, exact: null, recent: [] };
+  const since = Date.now() - AI_ACC_DAYS_ * 86400e3;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, BLIND_HEADERS.length).getValues()
+    .filter(x => x[BL_['Chấm lúc']] instanceof Date && x[BL_['Chấm lúc']].getTime() >= since &&
+      x[BL_['Band AI']] !== '' && !isNaN(Number(x[BL_['Band AI']])) && !isNaN(Number(x[BL_['Band thầy (chấm mù)']])));
+  const d = rows.map(x => Number(x[BL_['Band AI']]) - Number(x[BL_['Band thầy (chấm mù)']]));
+  const share = f => d.length ? Math.round(d.filter(f).length / d.length * 100) : null;
+  const tz = Session.getScriptTimeZone();
+  return {
+    n: d.length,
+    bias: d.length ? Math.round(d.reduce((a, b) => a + b, 0) / d.length * 100) / 100 : null,
+    within: share(x => Math.abs(x) <= 0.5),
+    exact: share(x => x === 0),
+    recent: rows.slice(-5).reverse().map(x => ({ student: pStr_(x[BL_['Học sinh']]), title: pStr_(x[BL_['Bài tập']]),
+      teacher: Number(x[BL_['Band thầy (chấm mù)']]), ai: Number(x[BL_['Band AI']]), at: Utilities.formatDate(x[BL_['Chấm lúc']], tz, 'dd/MM') })),
   };
 }
 
@@ -6167,6 +6250,8 @@ function todoEmailSection_(todo) {
     ['Writing chờ chấm trên web', todo.web, x => x.student + ' — ' + x.title],
     ['Cần xem tay', todo.manual, x => x.student + ' — ' + x.title + ' · ' + x.skill + ': ' + x.status.replace(/^(Lỗi[^:]*:|Bỏ qua:)\s*/, '').slice(0, 90)],
     ['Đã làm Form nhưng chưa bấm Nộp (đã nhắc HS)', todo.formPending, x => x.student + ' — ' + x.title],
+    ['Nộp thiếu quá ' + INCOMPLETE_REPORT_DAYS + ' ngày chưa sửa (đã báo HS, thầy nhắc trên lớp)', todo.incompleteOld || [],
+      x => x.student + ' — ' + x.title + ' · ' + x.skill + ' (' + x.days + ' ngày)'],
   ].filter(g => g[1].length);
   if (!groups.length) return emH2_('Việc cần làm hôm nay') + emRow_('<span style="color:' + EM.success + ';font-size:14px">Không có việc gì cần xử lý.</span>', '4px 28px 0');
   let html = emH2_('Việc cần làm hôm nay');
@@ -7646,9 +7731,10 @@ function lastHealth_() {
  * review: Speaking/bài AI chấm chờ duyệt · web: Writing chờ chấm trên web · manual: cần xem tay
  * formPending: HS đã làm Form R/L nhưng chưa bấm Nộp trên Classroom (bài chưa quá hạn quá N ngày).
  */
+const INCOMPLETE_REPORT_DAYS = 3;
 function todoLists_(subs, cfg) {
   const now = Date.now();
-  const out = { review: [], web: [], manual: [], formPending: [] };
+  const out = { review: [], web: [], manual: [], formPending: [], incompleteOld: [] };
   const seenForm = {};
   subs.forEach(r => {
     const gs = String(r[S['Trạng thái chấm']] || '');
@@ -7657,6 +7743,12 @@ function todoLists_(subs, cfg) {
     if (kind === 'review') out.review.push(item);
     else if (kind === 'web') out.web.push(item);
     else if (kind === 'error') out.manual.push(item);
+    else if (kind === 'incomplete') {
+      // 26/12: HS nộp thiếu (đã được báo) mà quá 3 ngày chưa sửa file: thầy nhắc trực tiếp trên lớp
+      const at = r[S['Chấm lúc']];
+      const days = at instanceof Date ? (now - at.getTime()) / 86400e3 : 0;
+      if (days >= INCOMPLETE_REPORT_DAYS && days <= 14) out.incompleteOld.push(Object.assign(item, { days: Math.floor(days) }));
+    }
     const st = r[S['Trạng thái']];
     const due = r[S['Hạn nộp']];
     if ([STATUS.NOT_YET, STATUS.MISSING].indexOf(st) >= 0 && /^Đã chấm/.test(gs) && /^Reading|^Listening/.test(item.skill) &&
@@ -7933,6 +8025,7 @@ const PORTAL_TEACHER = {
   'submissions.feedback': p => portalFeedbackText_(p),
   'submissions.download': p => portalFeedbackDownload_(p),
   'submissions.approveMany': p => portalLocked_(() => portalApproveMany_(p)),
+  'blind.save': p => portalLocked_(() => portalBlindSave_(p)),
   'submissions.sendApproved': () => portalLocked_(() => ({ message: sendApprovedFeedback_() || 'Không có nhận xét nào chờ gửi.' })),
   'assign.options': () => portalAssignOptions_(),
   'assign.list': () => portalAssignList_(),
@@ -8162,6 +8255,9 @@ function portalSubmissions_(p) {
   const links = pCwLinks_(cw);
   const raw = readTable_(SH.SUB, SUB_HEADERS).rows;
   let rows = raw.filter(r => r[S['Submission ID']]).map(r => pSubView_(r, links));
+  let blind = null;
+  try { blind = blindWeek_(rows); } catch (e) { blind = null; }
+  if (blind) rows.forEach(v => { if (blind.ids.indexOf(v.id) >= 0 && !blind.done[v.id] && v.gradeKind === 'review') v.blind = true; });
   if (p.courseId) rows = rows.filter(v => v.courseId === String(p.courseId));
   if (p.courseWorkId) rows = rows.filter(v => v.courseWorkId === String(p.courseWorkId));
   if (p.skill) rows = rows.filter(v => v.skill.indexOf(String(p.skill)) === 0);
@@ -8173,7 +8269,10 @@ function portalSubmissions_(p) {
   const assignments = cw.filter(w => !p.courseId || String(w[C['Course ID']]) === String(p.courseId))
     .sort((a, b) => (b[C['Hạn nộp']] || 0) - (a[C['Hạn nộp']] || 0)).slice(0, 40)
     .map(w => ({ id: pStr_(w[C['CourseWork ID']]), title: pStr_(w[C['Tiêu đề']]), className: pStr_(w[C['Lớp']]) }));
-  return { view, counts, total: rows.length, rows: rows.slice(0, 300), classes: pCourses_().map(c => ({ id: c.id, name: c.name })), assignments };
+  // Bài chấm mù: không vào "Chọn N bài AI chấm chắc tay"
+  rows.forEach(v => { if (v.blind) v.confident = false; });
+  const blindInfo = blind ? { total: blind.ids.length, done: blind.ids.filter(id => blind.done[id]).length } : null;
+  return { view, counts, total: rows.length, rows: rows.slice(0, 300), classes: pCourses_().map(c => ({ id: c.id, name: c.name })), assignments, blind: blindInfo };
 }
 
 /**
@@ -8824,7 +8923,10 @@ function weeklyReviewEmail_(pr, items, cfg, extra) {
     });
   });
   body += vocabCardsHtml_(words);
-  if (cfg.writingAppUrl) body += emRow_(emButton_(cfg.writingAppUrl + '#/lop-cua-em/tien-bo', 'Xem tiến bộ của em'), '18px 28px 0');
+  // 26/12: trang Luyện thêm gộp vào email này (ít HS tự mở trang): nút làm lại câu sai ngay trên web
+  if (cfg.writingAppUrl && items.length) body += emRow_(emButton_(cfg.writingAppUrl + '#/lop-cua-em/luyen-them', 'Làm lại các câu sai này') +
+    ' &nbsp; <a href="' + esc_(cfg.writingAppUrl + '#/lop-cua-em/tien-bo') + '" style="font-family:' + EM.font + ';font-size:14px;color:' + EM.primary + ';font-weight:bold">Xem tiến bộ của em →</a>', '18px 28px 0');
+  else if (cfg.writingAppUrl) body += emRow_(emButton_(cfg.writingAppUrl + '#/lop-cua-em/tien-bo', 'Xem tiến bộ của em'), '18px 28px 0');
   body += emSign_(teacher, 'Cố lên nhé!');
   const text = ['Chào ' + pr.name + ',', ''].concat(items.length ? ['Các câu em làm sai trong tuần:'] : [], items.slice(0, 30).map(x => x.title + ' – ' + x.skill + ' câu ' + x.q + ': em trả lời "' + (x.given || '—') + '" → đáp án ' + x.key),
     words.length ? ['', 'Thẻ từ vựng tuần này:'].concat(words.map((x, i) => (i + 1) + '. ' + x.right + (x.wrong ? ' (thay cho: ' + x.wrong + ')' : '') + (x.note ? ' – ' + x.note : ''))) : [], ['', teacher]);
@@ -9023,9 +9125,13 @@ function practicePlan_(email) {
   const dictation = [pick(dict, 'd1'), pick(dict.filter(d => d !== pick(dict, 'd1')), 'd2')].filter(Boolean)
     .map(d => ({ id: d.id, topic: d.topic, band: d.band, words: d.words }));
   const left = SPEAK_ROOM_PER_DAY - speakRoomUsed_(email);
+  // 26/12: phòng luyện nói và chép chính tả ẩn mặc định (tháng 12: 1 lượt nói, 0 lượt chép chính tả)
+  const cfg = getConfig_();
   return {
     matched: true, email, name: pr.name, week, weakest,
-    errors: (pr.errors || []).slice(0, 3), redo, speaking, dictation,
+    errors: (pr.errors || []).slice(0, 3), redo,
+    speaking: cfg.practiceSpeak ? speaking : [], dictation: cfg.practiceDictation ? dictation : [],
+    showSpeaking: cfg.practiceSpeak, showDictation: cfg.practiceDictation,
     speakingLeft: Math.max(0, left), speakingPerDay: SPEAK_ROOM_PER_DAY,
   };
 }
