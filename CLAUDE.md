@@ -107,6 +107,12 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   tả (`practiceSpeak`/`practiceDictation`, mặc định tắt), email Chủ nhật có nút tới Luyện thêm; báo cáo sáng `incompleteOld`
   (nộp thiếu ≥ `INCOMPLETE_REPORT_DAYS` 3 ngày); tải zip: Bài nộp `downloadAllButton` (PDF qua `submissions.download`, 3 lượt
   song song, chạy trong trình duyệt), Read all `feedbackZipButton` (Word, `src/pages/admin/bulkFeedback.ts`).
+- **27/12 (`2026-12-27.1`):** Listening "Audio nghe 1 lần" (cột Giao bài `Audio nghe 1 lần`, `p.listenOnce`): `planListenOnce_` bỏ
+  audio khỏi `plan.attach` → `plan.listenAudio`; `createAssignment_` thêm link `#/lop-cua-em/nghe/<token>` (`data.listenOnce`
+  = {token, audio, form}); HS: `me.listen.get` (mở khoá khi Form có câu trả lời mang email HS, `listenSubmitted_`),
+  `me.listen.chunk` (Drive `alt=media` + Range, `LISTEN_CHUNK_` 4 MB, chặn khi đã nghe xong mà chưa nộp),
+  `me.listen.progress` (Script Property `LSN_<token>_<hash email>`, chỉ tiến; `listenPrune_` xoá sau 45 ngày);
+  trang `src/pages/classroom/listen.ts` (thi thật: không controls, chặn tua lùi, lưu vị trí 8s/lần + localStorage).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

@@ -188,6 +188,8 @@ export interface AssignOptions {
   writingParts?: { 1: WritingPartOption[]; 2: WritingPartOption[] };
   /** Assignment types that include Writing (the part choice shows only for these). */
   writingTypes?: string[];
+  /** 27/12: types with a Listening part ("Audio nghe 1 lần" applies). */
+  listeningTypes?: string[];
 }
 
 export interface PreviewQuestion {

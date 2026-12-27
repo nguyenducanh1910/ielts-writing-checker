@@ -294,6 +294,78 @@ function penalty(courseId: string, subs: Sub[]) {
 
 export function createClassroomMock(getSvc: () => MemoryServices) {
   let state = seed(Date.now());
+  // 27/12: Listening heard once — one short silent WAV, sent in two parts. The Form counts as submitted
+  // when the page is opened again after the audio ended (the "Em đã nộp Form" button).
+  const LISTEN_TOKEN = 'abcdef1234567890abcd';
+  const wav = (() => {
+    const n = 8000; // 1 second, 8 kHz, 8-bit mono
+    const b = Buffer.alloc(44 + n, 128);
+    b.write('RIFF', 0);
+    b.writeUInt32LE(36 + n, 4);
+    b.write('WAVEfmt ', 8);
+    b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20);
+    b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24);
+    b.writeUInt32LE(8000, 28);
+    b.writeUInt16LE(1, 32);
+    b.writeUInt16LE(8, 34);
+    b.write('data', 36);
+    b.writeUInt32LE(n, 40);
+    return b;
+  })();
+  const listen = new Map<
+    string,
+    { i: number; t: number; started: boolean; ended: boolean; unlocked: boolean; seen: number }
+  >();
+  const listenMock = (action: string, p: Json, email: string) => {
+    if (p.token !== LISTEN_TOKEN) fail('not_found', 'Link nghe không đúng.');
+    const st = listen.get(email) ?? {
+      i: 0,
+      t: 0,
+      started: false,
+      ended: false,
+      unlocked: false,
+      seen: 0,
+    };
+    listen.set(email, st);
+    if (action === 'me.listen.get') {
+      if (st.ended && ++st.seen >= 1) st.unlocked = true;
+      const state = {
+        i: st.i,
+        t: st.t,
+        started: st.started,
+        ended: st.ended,
+        unlocked: st.unlocked,
+      };
+      return {
+        title: 'L30 L',
+        className: 'K230',
+        dueAt: '',
+        form: 'https://docs.google.com/forms/d/e/mock/viewform',
+        audio: [{ name: 'Listening Part 1', size: wav.length, mime: 'audio/wav' }],
+        state,
+      };
+    }
+    if (action === 'me.listen.chunk') {
+      if (st.ended && !st.unlocked) fail('forbidden', 'Em đã nghe xong lượt làm bài.');
+      const half = Math.ceil(wav.length / 2);
+      const part = Number(p.part) || 0;
+      return {
+        data: wav.subarray(part * half, (part + 1) * half).toString('base64'),
+        size: wav.length,
+        parts: 2,
+      };
+    }
+    if (action === 'me.listen.progress') {
+      st.started = true;
+      const t = Number(p.t) || 0;
+      if (t > st.t) st.t = t;
+      if (p.ended === true) st.ended = true;
+      return { ok: true };
+    }
+    return fail('bad_request', 'Không có thao tác.');
+  };
   // 26/12: blind grading — the oldest Speaking result waiting for review, until the teacher scores it.
   const blindDone = new Set<string>();
   const blindId = () =>
@@ -697,6 +769,7 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         'Writing',
         'Speaking',
       ],
+      listeningTypes: ['Listening + Speaking', 'Listening'],
       timeZone: 'Asia/Ho_Chi_Minh',
     }),
     'assign.list': () => ({ rows: assignRows }),
@@ -1027,6 +1100,7 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
     reset() {
       state = seed(Date.now());
       blindDone.clear();
+      listen.clear();
       clientErrors.length = 0;
       uploaded.length = 0;
     },
@@ -1048,6 +1122,8 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         if (action === 'me.classroom') return { ok: true, data: student(user.email) };
         if (action === 'me.progress') return { ok: true, data: progress(user.email, true) };
         if (action === 'me.practice') return { ok: true, data: practiceMock(user.email) };
+        if (action.startsWith('me.listen.'))
+          return { ok: true, data: listenMock(action, payload, user.email) };
         if (action === 'me.dictation.check')
           return {
             ok: true,

@@ -126,6 +126,13 @@ export function assignPage(): Node {
           placeholder: 'Không bắt buộc. Hiện ở cuối phần hướng dẫn trên Classroom.',
         });
         const publish = h('input', { type: 'checkbox', name: 'publish', checked: true });
+        const listenOnce = h('input', { type: 'checkbox', name: 'listenOnce' }) as HTMLInputElement;
+        const listenOnceBox = h(
+          'label',
+          { class: 'cl-check' },
+          listenOnce,
+          ' Listening: audio nghe 1 lần — không đính kèm file nghe trên Classroom; học sinh nghe trên web 1 lần (không dừng, không tua), nộp Form xong mới nghe lại được',
+        );
         const speakPractice = h('input', {
           type: 'checkbox',
           name: 'speakPractice',
@@ -166,6 +173,12 @@ export function assignPage(): Node {
         };
         type.addEventListener('change', showParts);
         showParts();
+        const showListen = () => {
+          listenOnceBox.hidden = !(opt.listeningTypes ?? []).includes(type.value);
+          if (listenOnceBox.hidden) listenOnce.checked = false;
+        };
+        type.addEventListener('change', showListen);
+        showListen();
         const result = h('div', { class: 'cl-assign-result', 'aria-live': 'polite' });
         const payload = () => ({
           className: cls.value,
@@ -176,6 +189,7 @@ export function assignPage(): Node {
           note: note.value,
           publish: publish.checked,
           speakPractice: speakPractice.checked,
+          listenOnce: listenOnce.checked,
           writingParts: partsBox.hidden ? {} : { 1: part1.value, 2: part2.value },
         });
         const valid = () => {
@@ -311,6 +325,7 @@ export function assignPage(): Node {
                 publish,
                 ' Đăng ngay cho học sinh (bỏ chọn: tạo bản nháp để bạn xem lại trên Classroom)',
               ),
+              listenOnceBox,
               h(
                 'label',
                 { class: 'cl-check' },

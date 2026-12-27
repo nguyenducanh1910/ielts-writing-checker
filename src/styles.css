@@ -2707,3 +2707,21 @@ a.cl-stat:hover {
 .pr-teacher { color: #1d4ed8; }
 .cl-pre-line { white-space: pre-line; }
 .cl-speak-prompts { margin-top: 1.5rem; }
+
+/* 27/12: trang nghe Listening 1 lần */
+.ls-bar {
+  width: min(420px, 100%);
+  vertical-align: middle;
+}
+.ls-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.ls-audio {
+  width: min(520px, 100%);
+  display: block;
+  margin-top: 6px;
+}
+.ls-test .btn-primary {
+  margin: 8px 0;
+}

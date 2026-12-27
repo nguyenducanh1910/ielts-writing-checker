@@ -309,3 +309,38 @@ test('blind grading hides the AI band until the teacher enters one (26/12)', asy
   await expect(page.getByText(/Đã lưu\. AI chấm/)).toBeVisible();
   await expect(card.getByLabel('Nhận xét tóm tắt (gửi cho học sinh)')).toBeVisible();
 });
+
+test('Listening heard once: plays once, then opens for practice after the Form (27/12)', async ({
+  page,
+}) => {
+  await page.goto(await loginLink(page, 'demo.binh@example.com'));
+  await expect(page.getByRole('heading', { name: 'Lớp học của em' })).toBeVisible();
+  await page.goto('#/lop-cua-em/nghe/abcdef1234567890abcd');
+  await expect(page.getByRole('heading', { name: 'Listening · L30 L' })).toBeVisible();
+  await expect(page.getByText('Audio chỉ phát 1 lần')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Mở Google Form làm bài (tab mới)' })).toBeVisible();
+  const start = page.getByRole('button', { name: 'Bắt đầu nghe' });
+  await expect(start).toBeEnabled();
+  await start.click();
+  // No pause button, no audio controls while the test runs.
+  await expect(page.locator('audio[controls]')).toHaveCount(0);
+  await expect(page.getByText('Hết audio.')).toBeVisible({ timeout: 15000 });
+  const opened = page.getByRole('button', { name: 'Em đã nộp Form — mở audio' });
+  await opened.click();
+  await expect(page.getByText('Em đã nộp bài. Giờ em nghe lại')).toBeVisible();
+  await page.getByRole('button', { name: 'Tải để nghe' }).click();
+  await expect(page.locator('audio[controls]')).toHaveCount(1);
+});
+
+test('the teacher can choose "audio heard once" for a Listening assignment (27/12)', async ({
+  page,
+}) => {
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
+  await page.goto('#/lop/giao-bai');
+  const box = page.getByLabel(/Listening: audio nghe 1 lần/);
+  await page.getByLabel('Loại bài').selectOption('Reading');
+  await expect(box).toBeHidden();
+  await page.getByLabel('Loại bài').selectOption('Listening');
+  await expect(box).toBeVisible();
+});

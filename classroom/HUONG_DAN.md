@@ -477,3 +477,16 @@ Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồ
 - **Trang Luyện thêm gọn hơn:** ẩn "Luyện nói (AI chấm ngay)" và "Chép chính tả" (tháng 12 gần như không ai dùng). Bật lại ở
   sheet Cấu hình: "Luyện thêm: phòng luyện nói", "Luyện thêm: chép chính tả". Email ôn tập Chủ nhật có nút "Làm lại các câu sai này".
 - **Báo cáo sáng** thêm mục "Nộp thiếu quá 3 ngày chưa sửa": học sinh đã được báo mà chưa sửa file, thầy nhắc trên lớp.
+
+## 38. Listening: audio nghe 1 lần (2026-12-27.1)
+
+Ở trang Giao bài, bài có Listening có thêm ô **"Listening: audio nghe 1 lần"**. Khi tick:
+- Bài trên Classroom **không đính kèm file nghe**, chỉ có link "Nghe audio Listening (chỉ 1 lần)" tới trang nghe trên web.
+  Học sinh đăng nhập web bằng đúng email dùng trên Classroom (như khi nộp Writing).
+- Audio phát **1 lần như thi thật**: bấm "Bắt đầu nghe" là phát liền, không có nút dừng, không tua lại. Nếu có nhiều file
+  (Part 1–4) thì phát nối tiếp. Học sinh mở sẵn đề và Google Form ở tab khác rồi mới bấm nghe.
+- Mất mạng hoặc tải lại trang: mở lại link, audio **nghe tiếp từ chỗ đang dừng** (không nghe lại phần đã qua).
+- Học sinh **nộp Form xong** (Form ghi email) thì mở lại link là thấy audio đầy đủ: nghe lại, tua, chỉnh tốc độ thoải mái.
+- File nghe không được chia sẻ link Drive cho học sinh; web tải audio từng phần (khoảng 30 giây cho file 30MB).
+  Học sinh rành máy tính vẫn có thể tìm cách lưu file, nên đây là cách chặn được hầu hết, không tuyệt đối.
+- Trên Google Sheet "Giao bài" cũng có cột "Audio nghe 1 lần" (tick) nếu thầy giao bằng sheet.

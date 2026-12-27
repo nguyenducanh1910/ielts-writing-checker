@@ -40,7 +40,7 @@ function load(globals: Sandbox = {}): Sandbox {
   // Top-level `const`/`let` are not properties of the sandbox: expose what the tests use.
   vm.runInContext(
     `${SOURCE}
-;this.AiEmptyErrorForTest = AiEmptyError; this.__ = { STATUS, CLASSROOM_VERSION, QUICK_SYNC_MINUTES, RUNTIME_WARN_MIN, S, C, SH, PORTAL_TEACHER,
+;this.AiEmptyErrorForTest = AiEmptyError; this.__ = { STATUS, PortalError, CLASSROOM_VERSION, QUICK_SYNC_MINUTES, RUNTIME_WARN_MIN, S, C, SH, PORTAL_TEACHER,
   setProvider: (p) => { AI_PROVIDER_ = p; }, provider: () => AI_PROVIDER_ };`,
     ctx,
   );
@@ -729,6 +729,102 @@ describe('class system code (classroom/Code.gs)', () => {
       '',
       'Essay.',
     ]);
+  });
+
+  it('plays Listening audio once on the web, then opens it after the Form is submitted (27/12)', () => {
+    const props = memoryProps();
+    const cache: Record<string, string> = {};
+    let submitted = false;
+    const gs = load({
+      PropertiesService: props.service,
+      CacheService: {
+        getScriptCache: () => ({
+          get: (k: string) => cache[k] ?? null,
+          put: (k: string, v: string) => (cache[k] = v),
+        }),
+      },
+      Utilities: {
+        computeDigest: (_a: unknown, s: string) => Array.from(s).map((c) => c.charCodeAt(0)),
+        base64EncodeWebSafe: (b: number[]) => b.join('').replace(/\D/g, 'x') + 'abcdefghijkl',
+        base64Encode: (b: number[]) => `b64:${b.length}`,
+      },
+      DigestAlgorithm: {},
+      DriveApp: { getFileById: () => ({ getSize: () => 9 * 1024 * 1024 }) },
+      FormApp: {
+        openByUrl: () => ({
+          getResponses: () => (submitted ? [{ getRespondentEmail: () => 'an@x.com' }] : []),
+        }),
+      },
+      ScriptApp: { getOAuthToken: () => 't' },
+      UrlFetchApp: {
+        fetch: (_u: string, o: any) => {
+          const [a, b] = o.headers.Range.replace('bytes=', '').split('-').map(Number);
+          return { getResponseCode: () => 206, getContent: () => new Array(b - a + 1).fill(0) };
+        },
+      },
+    });
+    gs.Utilities.DigestAlgorithm = { SHA_256: 1 };
+    // Assigning: audio is not attached, it is kept for the web page.
+    const plan: any = {
+      attach: [
+        { id: 'pdf', name: 'Listening.pdf', mode: 'VIEW' },
+        { id: 'a2', name: 'Listening Part 2.mp3', mode: 'VIEW', audio: true, mime: 'audio/mpeg' },
+        { id: 'a1', name: 'Listening Part 1.mp3', mode: 'VIEW', audio: true, mime: 'audio/mpeg' },
+      ],
+      warnings: [],
+      summaryParts: [],
+    };
+    gs.planListenOnce_(plan);
+    expect(plan.attach.map((a: any) => a.id)).toEqual(['pdf']);
+    expect(plan.listenAudio.map((a: any) => a.id)).toEqual(['a1', 'a2']);
+    expect(() => gs.planListenOnce_({ attach: [], warnings: [], summaryParts: [] })).toThrow(
+      /chưa có file nghe/,
+    );
+    const text = gs.assignDescription_({
+      due: null,
+      skills: ['L'],
+      rl: [{ k: 'L', name: 'Listening', total: 40 }],
+      session: 'L30',
+      className: 'K230',
+      listenAudio: plan.listenAudio,
+    });
+    expect(text).toContain('CHỈ PHÁT 1 LẦN');
+
+    const token = 'abcdef1234567890abcd';
+    const S = gs.__.S;
+    const C = gs.__.C;
+    const cw: unknown[] = new Array(40).fill('');
+    cw[C['CourseWork ID']] = 'cw1';
+    cw[C['Tiêu đề']] = 'L30 L';
+    cw[C['Dữ liệu bài (JSON)']] = JSON.stringify({
+      forms: { L: 'https://docs.google.com/forms/d/x/edit' },
+      listenOnce: { token, form: 'https://forms/x', audio: plan.listenAudio },
+    });
+    const sub: unknown[] = new Array(40).fill('');
+    sub[S['CourseWork ID']] = 'cw1';
+    sub[S['Email']] = 'an@x.com';
+    gs.readTable_ = (name: string) => ({ rows: name === gs.__.SH.CW ? [cw] : [sub] });
+    const an = { email: 'an@x.com' };
+    expect(() => gs.listenGet_({ token }, { email: 'other@x.com' })).toThrow(/không thuộc lớp/);
+    let d = gs.listenGet_({ token }, an);
+    expect(d.audio.map((a: any) => a.name)).toEqual(['Listening Part 1', 'Listening Part 2']);
+    expect(d.state).toMatchObject({ started: false, ended: false, unlocked: false });
+    // 9 MB file in 4 MB parts
+    expect(gs.listenChunk_({ token, i: 0, part: 2 }, an)).toMatchObject({
+      parts: 3,
+      data: 'b64:1048576',
+    });
+    // Progress only moves forward.
+    gs.listenProgress_({ token, i: 0, t: 120 }, an);
+    gs.listenProgress_({ token, i: 0, t: 30 }, an);
+    expect(gs.listenGet_({ token }, an).state).toMatchObject({ i: 0, t: 120, started: true });
+    gs.listenProgress_({ token, i: 1, t: 400, ended: true }, an);
+    expect(() => gs.listenChunk_({ token, i: 0, part: 0 }, an)).toThrow(/Nộp Form xong/);
+    // Form submitted: the audio opens.
+    submitted = true;
+    d = gs.listenGet_({ token }, an);
+    expect(d.state.unlocked).toBe(true);
+    expect(gs.listenChunk_({ token, i: 1, part: 0 }, an).parts).toBe(3);
   });
 
   it('picks 3 Speaking results a week for blind grading and measures the AI on them (26/12)', () => {

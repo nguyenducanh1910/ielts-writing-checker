@@ -80,6 +80,7 @@ const ASSIGN_HEADERS = [
   'Lớp', 'Buổi', 'Loại bài', 'Link thư mục Drive', 'Hạn nộp', 'Ghi chú thêm cho HS', 'Đăng ngay', // giáo viên nhập
   'Trạng thái', 'Bài trên Classroom', 'Chi tiết', 'CourseWork ID',                                 // hệ thống
   'Phần Writing', // giáo viên nhập (để trống = viết cả bài); VD "Task 1: Introduction + Overview; Task 2: Body 1"
+  'Audio nghe 1 lần', // 27/12: tick = audio Listening phát 1 lần trên web, nộp Form xong mới nghe lại được
 ];
 const A = indexMap_(ASSIGN_HEADERS);
 
@@ -106,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-26.1';
+const CLASSROOM_VERSION = '2026-12-27.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -464,6 +465,7 @@ function pruneRuntime_() {
   Object.keys(p.getProperties()).forEach(k => {
     if (/^RT_\d{8}/.test(k) && !keep[k.slice(0, 11)]) p.deleteProperty(k);
   });
+  listenPrune_(p);
 }
 
 // ---- Sao lưu hằng tuần: chép sheet Lớp học + sheet dữ liệu web Writing vào thư mục Drive, giữ 8 bản gần nhất ----
@@ -4715,6 +4717,9 @@ function initAssignSheet_() {
   sh.getRange(2, A['Hạn nộp'] + 1, n, 1).setNumberFormat('dd/MM/yyyy HH:mm');
   const pub = sh.getRange(2, A['Đăng ngay'] + 1, n, 1);
   if (!pub.getDataValidation()) pub.insertCheckboxes();
+  const once = sh.getRange(2, A['Audio nghe 1 lần'] + 1, n, 1);
+  if (!once.getDataValidation()) once.insertCheckboxes();
+  sh.getRange(1, A['Audio nghe 1 lần'] + 1).setNote('Tick: không đính kèm file nghe trên Classroom. HS nghe trên web 1 lần (không dừng, không tua) rồi làm Form; nộp Form xong mới nghe lại được.');
   sh.setColumnWidth(A['Link thư mục Drive'] + 1, 260).setColumnWidth(A['Trạng thái'] + 1, 260).setColumnWidth(A['Chi tiết'] + 1, 420);
   sh.getRange(1, A['Buổi'] + 1).setNote('Tên buổi, VD: L19. Tiêu đề bài trên Classroom = Buổi + loại (VD "L19 RW").');
   sh.getRange(1, A['Link thư mục Drive'] + 1).setNote('Thư mục chứa đề Word/PDF, file nghe, Teacher\'s Book (đáp án). Tên file cần có chữ Reading / Listening / Writing / Speaking.');
@@ -4791,6 +4796,7 @@ function buildAssignPlan_(row, courses) {
   const plan = {
     className, courseId, session, type, skills, folder, due,
     publish: row[A['Đăng ngay']] === true,
+    listenOnce: row[A['Audio nghe 1 lần']] === true && skills.indexOf('L') >= 0,
     note: String(row[A['Ghi chú thêm cho HS']] || '').trim(),
     writingPartsText: String(row[A['Phần Writing']] || '').trim(),
     rl: [], writing: null, speakingPrompt: '', components: [], attach: [], warnings: [], summaryParts: [],
@@ -4812,6 +4818,7 @@ function buildAssignPlan_(row, courses) {
   files.filter(x => !x.skill && !x.teacher).forEach(x => plan.attach.push({ id: x.file.getId(), name: x.name, mode: 'VIEW' }));
   files.filter(x => x.skill && skills.indexOf(x.skill) < 0 && !x.teacher)
     .forEach(x => plan.warnings.push('Bỏ qua "' + x.name + '" (không thuộc loại bài ' + type + ')'));
+  if (plan.listenOnce) planListenOnce_(plan);
   if (plan.attach.length > 18) throw new PermanentError('Quá nhiều file đính kèm (' + plan.attach.length + ', Classroom tối đa 20)');
 
   plan.summary = plan.summaryParts.join(' | ') + (plan.warnings.length ? ' | Lưu ý: ' + plan.warnings.join('; ') : '');
@@ -4866,7 +4873,7 @@ function planRL_(plan, k, files) {
     plan.summaryParts.push(name + ': sẽ tự tạo bản PDF đề cho HS từ "' + exams[0].name + '"');
   } else throw new PermanentError('Thiếu file đề ' + name + ' cho HS (Word hoặc PDF, không phải Teacher\'s Book)');
   mine.filter(x => !x.teacher && !isDocLike_(x.mime) && x.mime !== MimeType.PDF)
-    .forEach(x => plan.attach.push({ id: x.file.getId(), name: x.name, mode: 'VIEW' })); // audio, ảnh…
+    .forEach(x => plan.attach.push({ id: x.file.getId(), name: x.name, mode: 'VIEW', audio: k === 'L' && /^audio\/|^video\//.test(x.mime), mime: x.mime })); // audio, ảnh…
   if (k === 'L' && !mine.some(x => /^audio\/|^video\//.test(x.mime))) plan.warnings.push('Listening: chưa có file nghe (mp3) trong thư mục');
 
   // Giải thích từng câu + thang đánh giá trong Teacher's Book (để gửi kết quả cho HS sau hạn nộp)
@@ -5029,6 +5036,14 @@ function createAssignment_(plan) {
       catch (e) { console.warn('Không tạo được PDF từ ' + a.name + ': ' + e); }
     });
 
+    // Audio nghe 1 lần: thay file nghe bằng link tới trang nghe trên web (đặt đầu danh sách)
+    let listenOnce = null;
+    if (plan.listenAudio) {
+      const token = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
+      const lForm = plan.rl.filter(x => x.k === 'L')[0];
+      listenOnce = { token, audio: plan.listenAudio, form: (links[plan.rl.indexOf(lForm)] || { link: {} }).link.url || '' };
+      links.unshift({ link: { url: getConfig_().writingAppUrl + '#/lop-cua-em/nghe/' + token, title: LISTEN_LINK_TITLE_ } });
+    }
     const short = ASSIGN_SHORT[plan.type] || plan.type;
     const body = {
       title: plan.session + ' ' + short,
@@ -5048,6 +5063,7 @@ function createAssignment_(plan) {
     const skillLabel = plan.type === 'Reading' ? 'Reading (Academic)' : plan.type === 'Writing'
       ? (comps.length > 1 ? 'Writing Task 1 + 2' : comps[0]) : plan.type;
     const data = { components: comps, keys, forms, scales, info, writing: plan.writing, speakingPrompt: plan.speakingPrompt, session: plan.session };
+    if (listenOnce) data.listenOnce = listenOnce;
     const row = new Array(CW_HEADERS.length).fill('');
     row[C['Lớp']] = plan.className;
     row[C['Tiêu đề']] = cw.title;
@@ -5117,7 +5133,11 @@ function assignDescription_(plan) {
     if (k === 'R' || k === 'L') {
       const item = plan.rl.filter(x => x.k === k)[0];
       lines.push(n + '. ' + item.name.toUpperCase() + ' (' + item.total + ' câu)');
-      lines.push(k === 'L' ? '- Nghe file audio đính kèm (nên nghe 1 lần như thi thật), làm bài trên đề.' : '- Đọc đề trong file đính kèm và làm bài.');
+      if (k === 'L' && plan.listenAudio) {
+        lines.push('- Bấm link "' + LISTEN_LINK_TITLE_ + '" bên dưới, đăng nhập web bằng tài khoản của em. Audio CHỈ PHÁT 1 LẦN, không dừng, không tua (như thi thật). Mở sẵn đề và Form rồi mới bấm "Bắt đầu nghe".');
+        lines.push('- Lỡ mất mạng hoặc tải lại trang: mở lại link, audio nghe tiếp từ chỗ đang dừng.');
+        lines.push('- Nộp Form xong, mở lại link đó để nghe lại audio bao nhiêu lần cũng được.');
+      } else lines.push(k === 'L' ? '- Nghe file audio đính kèm (nên nghe 1 lần như thi thật), làm bài trên đề.' : '- Đọc đề trong file đính kèm và làm bài.');
       lines.push('- Bấm vào Google Form "' + plan.session + ' ' + item.name + ' – ' + plan.className + '" (đính kèm bên dưới), điền đáp án, kéo xuống cuối Form bấm "Gửi" (Submit).');
       lines.push('- Làm Form bằng đúng tài khoản Google em dùng để vào Classroom, nếu không thầy/cô sẽ không thấy bài của em.');
     } else if (k === 'W') {
@@ -8055,6 +8075,9 @@ const PORTAL_STUDENT = {
   'me.speak': (p, user) => { const r = speakRoomGrade_(p, user); bumpUsage_(p.teacher ? 'speakTeacherQ' : 'speakForecastQ'); return r; },
   'me.dictation.audio': p => dictationAudio_(p),
   'me.dictation.check': (p, user) => { bumpUsage_('dictationChecks'); return dictationCheck_(p, user); },
+  'me.listen.get': (p, user) => listenGet_(p, user),
+  'me.listen.chunk': (p, user) => listenChunk_(p, user),
+  'me.listen.progress': (p, user) => listenProgress_(p, user),
 };
 /** Không cần đăng nhập: phiên bản (trang web so với bản nó cần) và lỗi trình duyệt (ghi Nhật ký). */
 const PORTAL_PUBLIC = {
@@ -8504,6 +8527,7 @@ function portalAssignOptions_() {
     classes: pCourses_().map(c => ({ id: c.id, name: c.name })), types: Object.keys(ASSIGN_TYPES), timeZone: Session.getScriptTimeZone(),
     writingParts: { 1: partList(1), 2: partList(2) },
     writingTypes: Object.keys(ASSIGN_TYPES).filter(t => ASSIGN_TYPES[t].indexOf('W') >= 0),
+    listeningTypes: Object.keys(ASSIGN_TYPES).filter(t => ASSIGN_TYPES[t].indexOf('L') >= 0),
   };
 }
 
@@ -8538,6 +8562,7 @@ function portalAssign_(p, dryRun) {
   row[A['Hạn nộp']] = pParseLocal_(p.dueAt) || '';
   row[A['Ghi chú thêm cho HS']] = String(p.note || '').slice(0, 2000);
   row[A['Đăng ngay']] = p.publish === true;
+  row[A['Audio nghe 1 lần']] = p.listenOnce === true;
   const wp = p.writingParts || {};
   row[A['Phần Writing']] = ['1', '2'].filter(n => wp[n] && WRITING_PARTS[n][wp[n]]).map(n => 'Task ' + n + ': ' + wp[n]).join('; ');
   if (!row[A['Hạn nộp']]) throw new PortalError('bad_request', 'Chọn hạn nộp.');
@@ -8580,7 +8605,8 @@ function assignPreview_(plan) {
       }),
       scale: (item.scale || []).map(x => x[0] + '–' + x[1] + ': ' + x[2]),
     })),
-    attachments: plan.attach.map(a => ({ name: a.name, mode: a.mode === 'STUDENT_COPY' ? 'Mỗi HS 1 bản' : a.toPdf ? 'Xem (tự chuyển PDF)' : 'Xem' })),
+    attachments: plan.attach.map(a => ({ name: a.name, mode: a.mode === 'STUDENT_COPY' ? 'Mỗi HS 1 bản' : a.toPdf ? 'Xem (tự chuyển PDF)' : 'Xem' }))
+      .concat((plan.listenAudio || []).map(a => ({ name: a.name, mode: 'Nghe 1 lần trên web (không đính kèm)' }))),
     writing: plan.writingTypes || '',
     speaking: plan.skills.indexOf('S') >= 0 ? (plan.speakingPrompt ? 'Có đề Speaking cho AI' : 'Không có file đề Speaking') : '',
     missingAudio: plan.skills.indexOf('L') >= 0 && (plan.warnings || []).some(w => /chưa có file nghe/i.test(w)),
@@ -8595,6 +8621,141 @@ function suspectKey_(q, key) {
   if (/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(k)) return 'Còn chữ tiếng Việt (ghi chú cho GV?)';
   if (k.split('|').some(a => a.split(/\s+/).length > 6)) return 'Đáp án dài bất thường';
   return '';
+}
+
+// ---- Audio nghe 1 lần (27/12) ----
+// Bài Listening tick "Audio nghe 1 lần": Classroom không đính kèm file nghe, chỉ có link tới trang web
+// #/lop-cua-em/nghe/<token>. HS đăng nhập web, audio phát 1 lần như thi thật (không dừng, không tua); rớt mạng /
+// tải lại trang thì nghe tiếp từ chỗ dừng. Nộp Form (có câu trả lời mang email HS) xong thì audio mở hẳn để luyện.
+// File nghe gửi qua từng phần (LISTEN_CHUNK_) từ Drive, không chia sẻ link Drive cho HS.
+const LISTEN_LINK_TITLE_ = 'Nghe audio Listening (chỉ 1 lần)';
+const LISTEN_CHUNK_ = 4 * 1024 * 1024;
+const LISTEN_KEEP_DAYS_ = 45;
+
+function planListenOnce_(plan) {
+  const audio = plan.attach.filter(a => a.audio);
+  if (!audio.length) throw new PermanentError('Đã chọn "Audio nghe 1 lần" nhưng thư mục chưa có file nghe Listening (mp3)');
+  plan.attach = plan.attach.filter(a => !a.audio);
+  plan.listenAudio = audio.map(a => {
+    let size = 0;
+    try { size = DriveApp.getFileById(a.id).getSize(); } catch (e) { /* để 0 */ }
+    return { id: a.id, name: a.name, mime: /^video\//.test(a.mime) ? 'audio/mp4' : a.mime || 'audio/mpeg', size };
+  }).sort((x, y) => x.name.localeCompare(y.name, 'vi', { numeric: true }));
+  plan.warnings = (plan.warnings || []).filter(w => !/chưa có file nghe/i.test(w));
+  plan.summaryParts.push('Listening: audio nghe 1 lần trên web (' + plan.listenAudio.length + ' file, không đính kèm trên Classroom)');
+}
+
+/** Bài tập có token nghe 1 lần: { w, data, cwId } (nhớ 10 phút). */
+function listenFind_(token) {
+  token = String(token || '');
+  if (!/^[a-f0-9]{12,40}$/.test(token)) throw new PortalError('not_found', 'Link nghe không đúng.');
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('lsn_cw_' + token);
+  if (hit) return JSON.parse(hit);
+  const w = readTable_(SH.CW, CW_HEADERS).rows.filter(r => String(r[C['Dữ liệu bài (JSON)']] || '').indexOf(token) >= 0)[0];
+  if (!w) throw new PortalError('not_found', 'Không tìm thấy bài nghe này (bài có thể đã bị xoá).');
+  let data = {};
+  try { data = JSON.parse(w[C['Dữ liệu bài (JSON)']]); } catch (e) { /* để trống */ }
+  if (!data.listenOnce || data.listenOnce.token !== token) throw new PortalError('not_found', 'Không tìm thấy bài nghe này.');
+  const out = {
+    cwId: pStr_(w[C['CourseWork ID']]), courseId: pStr_(w[C['Course ID']]), title: pStr_(w[C['Tiêu đề']]), className: pStr_(w[C['Lớp']]),
+    dueAt: pIso_(w[C['Hạn nộp']]), listen: data.listenOnce, formEdit: (data.forms || {}).L || '',
+  };
+  cache.put('lsn_cw_' + token, JSON.stringify(out), 600);
+  return out;
+}
+
+/** HS có trong lớp của bài không (dòng Nộp bài, hoặc danh sách lớp trên Classroom). Nhớ 10 phút. */
+function listenAllowed_(info, email) {
+  const cache = CacheService.getScriptCache();
+  const key = 'lsn_ok_' + info.cwId + '_' + listenHash_(email);
+  if (cache.get(key)) return;
+  let ok = readTable_(SH.SUB, SUB_HEADERS).rows.some(r => String(r[S['CourseWork ID']]) === info.cwId && String(r[S['Email']]).trim().toLowerCase() === email);
+  if (!ok && info.courseId) { try { ok = classroomRoster_(info.courseId).some(x => x.email === email); } catch (e) { ok = false; } }
+  if (!ok) throw new PortalError('forbidden', 'Bài này không thuộc lớp của em (' + email + '). Em đăng nhập web bằng đúng email dùng trên Classroom nhé.');
+  cache.put(key, '1', 600);
+}
+function listenHash_(email) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email)).slice(0, 12);
+}
+function listenKey_(token, email) { return 'LSN_' + token + '_' + listenHash_(email); }
+function listenState_(token, email) {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(listenKey_(token, email)) || 'null') || {}; } catch (e) { return {}; }
+}
+function listenSave_(token, email, st) {
+  st.at = Date.now();
+  PropertiesService.getScriptProperties().setProperty(listenKey_(token, email), JSON.stringify(st));
+}
+/** Đã nộp Form Listening chưa (câu trả lời mang email HS). */
+function listenSubmitted_(info, email) {
+  if (!info.formEdit) return false;
+  try {
+    return FormApp.openByUrl(info.formEdit).getResponses().some(r => String(r.getRespondentEmail() || '').trim().toLowerCase() === email);
+  } catch (e) { return false; }
+}
+
+function listenGet_(p, user) {
+  const info = listenFind_(p.token);
+  const email = user.email;
+  listenAllowed_(info, email);
+  const st = listenState_(info.listen.token, email);
+  if (!st.unlocked && listenSubmitted_(info, email)) { st.unlocked = true; st.unlockedAt = Date.now(); listenSave_(info.listen.token, email, st); }
+  return {
+    title: info.title, className: info.className, dueAt: info.dueAt, form: info.listen.form,
+    audio: info.listen.audio.map(a => ({ name: a.name.replace(/\.[a-z0-9]{2,4}$/i, ''), size: a.size, mime: a.mime })),
+    state: { i: Number(st.i) || 0, t: Number(st.t) || 0, started: !!st.started, ended: !!st.ended, unlocked: !!st.unlocked },
+  };
+}
+
+function listenChunk_(p, user) {
+  const info = listenFind_(p.token);
+  listenAllowed_(info, user.email);
+  const st = listenState_(info.listen.token, user.email);
+  if (st.ended && !st.unlocked) throw new PortalError('forbidden', 'Em đã nghe xong lượt làm bài. Nộp Form xong thì audio mở lại để luyện nghe.');
+  const a = info.listen.audio[Number(p.i) || 0];
+  if (!a) throw new PortalError('not_found', 'Không có file nghe này.');
+  const part = Math.max(0, Math.floor(Number(p.part) || 0));
+  const from = part * LISTEN_CHUNK_;
+  const size = a.size || DriveApp.getFileById(a.id).getSize();
+  if (from >= size) throw new PortalError('bad_request', 'Hết file.');
+  const to = Math.min(size, from + LISTEN_CHUNK_) - 1;
+  const res = withRetry_(() => {
+    const r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(a.id) + '?alt=media&supportsAllDrives=true', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + from + '-' + to }, muteHttpExceptions: true,
+    });
+    if (r.getResponseCode() !== 206 && r.getResponseCode() !== 200) throw new TransientError('Drive ' + r.getResponseCode());
+    return r;
+  });
+  let bytes = res.getContent();
+  if (res.getResponseCode() === 200 && bytes.length > to - from + 1) bytes = bytes.slice(from, to + 1); // Drive bỏ qua Range
+  return { data: Utilities.base64Encode(bytes), size, parts: Math.ceil(size / LISTEN_CHUNK_) };
+}
+
+/** Lưu chỗ đang nghe (chỉ tiến, không lùi): { i: file, t: giây, ended }. */
+function listenProgress_(p, user) {
+  const info = listenFind_(p.token);
+  listenAllowed_(info, user.email);
+  const token = info.listen.token;
+  const st = listenState_(token, user.email);
+  if (st.unlocked) return { ok: true };
+  const i = Math.max(0, Math.floor(Number(p.i) || 0)), t = Math.max(0, Number(p.t) || 0);
+  if (!st.started) st.started = Date.now();
+  if (i > (st.i || 0) || (i === (st.i || 0) && t > (st.t || 0))) { st.i = i; st.t = Math.round(t * 10) / 10; }
+  if (p.ended === true) st.ended = Date.now();
+  listenSave_(token, user.email, st);
+  return { ok: true };
+}
+
+/** Xoá trạng thái nghe cũ hơn LISTEN_KEEP_DAYS_ ngày. */
+function listenPrune_(props) {
+  const all = props.getProperties();
+  const old = Date.now() - LISTEN_KEEP_DAYS_ * 86400e3;
+  Object.keys(all).forEach(k => {
+    if (!/^LSN_/.test(k)) return;
+    let at = 0;
+    try { at = JSON.parse(all[k]).at || 0; } catch (e) { at = 0; }
+    if (at < old) props.deleteProperty(k);
+  });
 }
 
 /** Tải file nghe (mp3/m4a…) từ trang Giao bài lên thư mục đề. Tối đa 25 MB. */
