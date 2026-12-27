@@ -449,6 +449,32 @@ export interface Progress {
   wrongTotal?: number;
   answered?: number;
   review?: ReviewItem[];
+  /** 28/12, teacher only: every assignment of the student, newest first. */
+  history?: HistoryItem[] | null;
+  /** Why Writing essays kept only on the web could not be loaded. */
+  webError?: string;
+}
+
+export interface HistoryItem {
+  id: string;
+  origin: 'classroom' | 'web';
+  originLabel?: string;
+  className: string;
+  title: string;
+  skill: string;
+  state: 'ontime' | 'late' | 'noturnin' | 'missing' | 'notyet';
+  turnedInAt: string;
+  dueAt: string;
+  score: string;
+  band: string;
+  /** Waiting for this week's blind grading: band and feedback are hidden. */
+  blind: boolean;
+  summary: string;
+  feedbackFile: string;
+  gradeStatus: string;
+  sentAt: string;
+  files: string[];
+  assignmentLink: string;
 }
 
 export interface StudentListItem {

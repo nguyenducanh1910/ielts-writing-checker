@@ -8,6 +8,7 @@ import type { RouteContext } from '../../router';
 import { COLORS, chartBox } from '../../ui/charts';
 import { async, empty, field, notice } from '../../ui/components';
 import type { Progress, ProgressPoint, StudentClass, StudentListItem } from './types';
+import { studentHistory } from './history';
 import { pageHeader, statTile, viDate } from './ui';
 
 const SKILLS: ProgressPoint['skill'][] = ['Reading', 'Listening', 'Writing', 'Speaking'];
@@ -145,6 +146,7 @@ export function progressView(d: Progress, teacher = false): HTMLElement {
       ...tiles,
       acc !== null ? statTile({ value: `${acc}%`, label: 'Đúng (Reading + Listening)' }) : null,
     ),
+    teacher && d.history ? studentHistory(d.history, d.webError) : null,
     h('h2', null, 'Band theo thời gian'),
     Array.isArray(d.points) && d.points.length ? progressChart(d.points) : empty('Chưa có band nào.'),
     h('h2', null, 'Lỗi hay lặp lại'),

@@ -381,6 +381,25 @@ describe('status of imported essays for the class system', () => {
     expect(after.score).toMatchObject({ comment: 'Good work.' });
     expect(Number(after.score.overall)).toBe(6);
     expect(after.sentAt).not.toBe('');
+    // 28/12: the class system's student page asks for all essays of one student by email.
+    const mine = app.call('portal.student.essays', {
+      secret: SECRET,
+      email: 'Demo.Binh@example.com',
+    }).essays;
+    expect(mine.find((e: any) => e.id === id)).toMatchObject({
+      status: 'scored',
+      taskType: 'task2',
+      topic: 'Transport',
+      source: 'portal:cr-STAT#Writing Task 2-1',
+      score: { comment: 'Good work.' },
+    });
+    expect(
+      app.call('portal.student.essays', { secret: SECRET, email: 'nobody@example.com' }).essays,
+    ).toEqual([]);
+    expect(app.raw('portal.student.essays', { secret: 'nope', email: 'x' })).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
     expect(app.raw('portal.essays.status', { secret: 'nope', ids: [id] })).toMatchObject({
       ok: false,
       error: { code: 'forbidden' },

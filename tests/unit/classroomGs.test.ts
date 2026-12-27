@@ -775,6 +775,83 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(r.students.filter((x: any) => x.email === 'kien@x.com')).toHaveLength(2);
   });
 
+  it('gives the teacher a student’s whole history: Classroom, archive and web-only Writing (28/12)', () => {
+    const props = memoryProps();
+    const gs = load({ PropertiesService: props.service });
+    const S = gs.__.S;
+    const row = (
+      id: string,
+      skill: string,
+      st: string,
+      score = '',
+      band: unknown = '',
+      file = '',
+      gs_ = '',
+    ) => {
+      const r: unknown[] = new Array(23).fill('');
+      Object.entries({
+        'Submission ID': id,
+        'Kỹ năng': skill,
+        'Trạng thái': st,
+        Điểm: score,
+        Band: band,
+        'File nhận xét': file,
+        'Trạng thái chấm': gs_,
+        Email: 'an@x.com',
+        'Học sinh': 'An',
+        Lớp: 'K230',
+        'Bài tập': 'L30',
+      }).forEach(([k, v]) => (r[S[k]] = v));
+      return r;
+    };
+    gs.pIso_ = (d: unknown) => (d ? String(d) : '');
+    gs.loadKeyInfo_ = () => ({});
+    gs.readTable_ = () => ({ rows: [] });
+    gs.getConfig_ = () => ({ writingAppUrl: 'https://w/' });
+    gs.writingConn_ = () => ({ url: 'u', secret: 's' });
+    gs.blindHidden_ = () => ({ spk: true });
+    gs.subHistory_ = () => [
+      row('w', 'Writing Task 2', 'Đã nộp', 'TR 6', 6, 'https://w/#/admin/score/e1'),
+      row('r', 'Reading (Academic)', 'Thiếu (quá hạn)', '30/40', 7),
+      row('m', 'Listening', 'Thiếu (quá hạn)'),
+      row('spk', 'Speaking', 'Đã nộp', '', 6.5, '', 'Đã chấm (AI) — chờ duyệt'),
+    ];
+    const essay = {
+      taskType: 'task2',
+      topic: 'Education',
+      submittedAt: '2026-12-25T01:00:00Z',
+      testDate: '2026-12-21',
+      source: 'admin',
+    };
+    gs.callWritingApi_ = () => ({
+      essays: [
+        { id: 'e1', ...essay },
+        { id: 'e2', ...essay, score: { c1: 6, c2: 6, c3: 6, c4: 5.5, overall: 6, comment: 'ok' } },
+      ],
+    });
+    const d = gs.studentProgress_('an@x.com', false);
+    const by = Object.fromEntries(d.history.map((x: any) => [x.id, x]));
+    expect(Object.keys(by).sort()).toEqual(['e2', 'm', 'r', 'spk', 'w']); // e1 is already the Classroom row
+    expect(by.e2).toMatchObject({
+      band: '6',
+      turnedInAt: '2026-12-21',
+      originLabel: 'Bài thầy tải lên web',
+    });
+    expect(by.r).toMatchObject({ state: 'noturnin', score: '30/40', band: '7' });
+    expect(by.m.state).toBe('missing');
+    expect(by.spk).toMatchObject({ blind: true, band: '', summary: '' });
+    expect(d.points.some((p: any) => p.skill === 'Speaking')).toBe(false);
+    expect(d.bySkill.Writing.count).toBe(2);
+    // The web being down is said, not hidden; students never get this list.
+    gs.callWritingApi_ = () => {
+      throw new Error('hỏng');
+    };
+    const down = gs.studentProgress_('an@x.com', false);
+    expect(down.webError).toContain('hỏng');
+    expect(down.history).toHaveLength(4);
+    expect(gs.studentProgress_('an@x.com', true).history ?? null).toBeNull();
+  });
+
   it('plays Listening audio once on the web, then opens it after the Form is submitted (27/12)', () => {
     const props = memoryProps();
     const cache: Record<string, string> = {};

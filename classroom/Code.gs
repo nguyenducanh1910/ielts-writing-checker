@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-27.2';
+const CLASSROOM_VERSION = '2026-12-28.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -3031,6 +3031,15 @@ function blindWeek_(views) {
   st.ids = keep;
   if (changed) props.setProperty(blindKey_(), JSON.stringify(st));
   return st;
+}
+/** Các bài chấm mù tuần này thầy chưa nhập band: { id: true } — mọi trang của thầy phải giấu band và nhận xét AI. */
+function blindHidden_() {
+  const out = {};
+  try {
+    const st = JSON.parse(PropertiesService.getScriptProperties().getProperty(blindKey_()) || 'null');
+    ((st && st.ids) || []).forEach(id => { if (!(st.done || {})[id]) out[id] = true; });
+  } catch (e) { /* không có danh sách */ }
+  return out;
 }
 /** Thầy nhập band chấm mù cho 1 bài: ghi sheet "Chấm mù", mở band AI. */
 function portalBlindSave_(p) {
@@ -8915,6 +8924,7 @@ function portalStudentList_() {
   try { skip[Session.getEffectiveUser().getEmail().toLowerCase()] = true; } catch (e) { /* bỏ qua */ }
   try { const r = String(getConfig_().reportEmail || '').trim().toLowerCase(); if (r) skip[r] = true; } catch (e) { /* bỏ qua */ }
   const now = Date.now();
+  const blind = blindHidden_();
   const by = {}, classes = {};
   subHistory_().forEach(r => {
     const e = String(r[S['Email']] || '').trim().toLowerCase();
@@ -8932,12 +8942,13 @@ function portalStudentList_() {
     }
     x.total++;
     const st = pStr_(r[S['Trạng thái']]);
-    const turned = st === STATUS.ON_TIME || st === STATUS.LATE || st === STATUS.RETURNED;
+    // Làm Form / có điểm mà quên bấm Nộp trên Classroom: tính là đã làm, không tính quá hạn
+    const turned = st === STATUS.ON_TIME || st === STATUS.LATE || st === STATUS.RETURNED || pStr_(r[S['Điểm']]) !== '' || pStr_(r[S['Band']]) !== '';
     if (turned) x.done++;
     const due = r[S['Hạn nộp']] instanceof Date ? r[S['Hạn nộp']].getTime() : 0;
-    if (st === STATUS.MISSING || (!turned && due && due < now)) x.missing++;
+    if (!turned && (st === STATUS.MISSING || (due && due < now))) x.missing++;
     if (pGradeKind_(r[S['Trạng thái chấm']], r) === 'incomplete') x.incomplete++;
-    const band = r[S['Band']];
+    const band = blind[pStr_(r[S['Submission ID']])] ? '' : r[S['Band']]; // bài đang chờ chấm mù: không lộ band AI
     const at = r[S['Nộp lúc']] instanceof Date ? r[S['Nộp lúc']].getTime() : due;
     if (band !== '' && band !== null && !isNaN(Number(band)) && at >= x.lastAt) {
       x.lastAt = at; x.lastBand = Number(band); x.lastSkill = pStr_(r[S['Kỹ năng']]).split(/\s|\(/)[0];
@@ -8962,6 +8973,11 @@ function studentProgress_(email, sentOnly) {
   readTable_(SH.CW, CW_HEADERS).rows.forEach(w => { cwById[String(w[C['CourseWork ID']])] = w; });
   const info = loadKeyInfo_();
   const now = Date.now();
+  const hidden = {};
+  if (!sentOnly) {
+    const b = blindHidden_();
+    subs.forEach(r => { const id = pStr_(r[S['Submission ID']]); if (b[id] && pGradeKind_(r[S['Trạng thái chấm']], r) === 'review') hidden[id] = true; });
+  }
   const points = [], review = [], errCount = {};
   let wrongTotal = 0, answered = 0;
   subs.forEach(r => {
@@ -8971,7 +8987,7 @@ function studentProgress_(email, sentOnly) {
     const k = /^Reading/.test(skill) ? 'R' : /^Listening/.test(skill) ? 'L' : /^Writing/.test(skill) ? 'W' : /^Speaking/.test(skill) ? 'S' : '';
     const when = r[S['Hạn nộp']] instanceof Date ? r[S['Hạn nộp']] : r[S['Nộp lúc']] instanceof Date ? r[S['Nộp lúc']] : null;
     const band = Number(r[S['Band']]);
-    if (k && r[S['Band']] !== '' && !isNaN(band)) {
+    if (k && r[S['Band']] !== '' && !isNaN(band) && !hidden[pStr_(r[S['Submission ID']])]) {
       points.push({ at: pIso_(when), title: pStr_(r[S['Bài tập']]), skill: SKILL_NAMES[k], band, score: pStr_(r[S['Điểm']]) });
     }
     if ((k === 'R' || k === 'L') && /^\d+\/\d+$/.test(pStr_(r[S['Điểm']]))) {
@@ -8993,6 +9009,18 @@ function studentProgress_(email, sentOnly) {
       });
     }
   });
+  // Trang của thầy: lịch sử đầy đủ (Classroom + lưu trữ + bài chỉ có trên web Writing)
+  let history = null, webError = '';
+  if (!sentOnly) {
+    history = subs.map(r => historyItem_(r, cwById, hidden));
+    const web = webHistory_(email, subs);
+    webError = web.error;
+    web.items.forEach(x => {
+      history.push(x);
+      if (x.band !== '') points.push({ at: x.dueAt || x.turnedInAt, title: x.title, skill: 'Writing', band: Number(x.band), score: x.score });
+    });
+    history.sort((a, b) => (b.dueAt || b.turnedInAt || '').localeCompare(a.dueAt || a.turnedInAt || '') || a.title.localeCompare(b.title, 'vi') || a.skill.localeCompare(b.skill));
+  }
   points.sort((a, b) => (a.at || '').localeCompare(b.at || ''));
   const bySkill = {};
   ['Reading', 'Listening', 'Writing', 'Speaking'].forEach(sk => {
@@ -9005,7 +9033,56 @@ function studentProgress_(email, sentOnly) {
   review.sort((a, b) => (b.at || '').localeCompare(a.at || '') || a.q - b.q);
   return {
     matched: true, email, name: pStr_(subs[0][S['Học sinh']]), className: pStr_(subs[0][S['Lớp']]),
-    points, bySkill, errors, wrongTotal, answered, review: review.slice(0, 60),
+    points, bySkill, errors, wrongTotal, answered, review: review.slice(0, 60), history, webError,
+  };
+}
+
+/** 28/12: 1 dòng lịch sử của HS (trang Học sinh của thầy). state: ontime | late | noturnin | missing | notyet. */
+function historyItem_(r, cwById, hidden) {
+  const id = pStr_(r[S['Submission ID']]);
+  const st = pStr_(r[S['Trạng thái']]);
+  const blind = !!hidden[id];
+  const score = blind ? '' : pStr_(r[S['Điểm']]), band = blind ? '' : pStr_(r[S['Band']]);
+  const w = cwById[pStr_(r[S['CourseWork ID']])];
+  const due = r[S['Hạn nộp']];
+  const state = st === STATUS.LATE ? 'late' : st === STATUS.ON_TIME || st === STATUS.RETURNED ? 'ontime'
+    : score || band ? 'noturnin' : st === STATUS.MISSING || (due instanceof Date && due.getTime() < Date.now()) ? 'missing' : 'notyet';
+  return {
+    id, origin: 'classroom', className: pStr_(r[S['Lớp']]), title: pStr_(r[S['Bài tập']]), skill: pStr_(r[S['Kỹ năng']]),
+    state, turnedInAt: pIso_(r[S['Nộp lúc']]), dueAt: pIso_(due), score, band, blind,
+    summary: blind ? '' : pStr_(r[S['Nhận xét tóm tắt']]), feedbackFile: blind ? '' : pStr_(r[S['File nhận xét']]),
+    gradeStatus: pStr_(r[S['Trạng thái chấm']]), sentAt: pIso_(r[S['Đã gửi lúc']]),
+    files: pDriveLinks_(r[S['File IDs']]), assignmentLink: w ? pStr_(w[C['Link']]) : '',
+  };
+}
+
+/** Bài Writing chỉ có trên web (bài hẹn giờ, bài thầy tải lên, bản nộp trước): bỏ các bài đã có dòng trên Classroom. */
+function webHistory_(email, subs) {
+  let conn = null;
+  try { conn = writingConn_(); } catch (e) { conn = null; }
+  if (!conn) return { items: [], error: '' };
+  let essays;
+  try { essays = callWritingApi_(conn, 'portal.student.essays', { email }).essays || []; }
+  catch (e) { return { items: [], error: 'Chưa lấy được bài Writing làm trên web: ' + e.message }; }
+  const linked = {};
+  subs.forEach(r => { const m = String(r[S['File nhận xét']] || '').match(/score\/([\w-]+)/); if (m) linked[m[1]] = true; });
+  const base = getConfig_().writingAppUrl;
+  return {
+    error: '',
+    items: essays.filter(e => !linked[e.id]).map(e => {
+      const t1 = e.taskType === 'task1_academic';
+      const skill = t1 ? 'Writing Task 1' : 'Writing Task 2';
+      const s = e.score;
+      const kind = /^portal:cr-/.test(e.source) ? 'Bản nộp trước (đã nộp lại)' : e.source === 'admin' ? 'Bài thầy tải lên web' : e.assignment ? 'Bài hẹn giờ trên web' : 'Bài làm trên web';
+      return {
+        id: e.id, origin: 'web', originLabel: kind, className: 'Web Writing',
+        title: (e.assignment || skill + (e.topic ? ' · ' + e.topic : '')) + (e.rewrite ? ' (viết lại)' : ''), skill,
+        state: 'ontime', turnedInAt: e.testDate && e.source === 'admin' ? e.testDate : e.submittedAt, dueAt: e.dueAt || '',
+        score: s ? (t1 ? 'TA ' : 'TR ') + s.c1 + ' · CC ' + s.c2 + ' · LR ' + s.c3 + ' · GRA ' + s.c4 : '', band: s ? String(s.overall) : '', blind: false,
+        summary: s ? s.comment : '', feedbackFile: base ? base + '#/admin/score/' + e.id : '',
+        gradeStatus: s ? 'Đã chấm trên web Writing' : 'Chờ chấm trên web Writing', sentAt: e.sentAt || '', files: [], assignmentLink: '',
+      };
+    }),
   };
 }
 

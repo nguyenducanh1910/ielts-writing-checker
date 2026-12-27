@@ -116,6 +116,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
 - **27/12 (`2026-12-27.2`):** trang Học sinh (`teacherProgressPage`): `student.list` trả `classes` (đang theo dõi theo
   `pCourses_`, lớp cũ `active: false`) + mỗi HS × lớp 1 dòng (done/total/incomplete/missing/lastBand), bỏ email của thầy
   (`Session` + `reportEmail`), tên qua `displayStudentName_`; giao diện chọn lớp → bảng → `?lop=&email=`, ô tìm không dấu.
+- **28/12 (`2026-12-28.1`):** `student.progress` (chỉ thầy) trả `history` = Classroom + lưu trữ (`historyItem_`) + bài Writing chỉ
+  có trên web (`webHistory_` → `portal.student.essays`, action mới phải thêm vào `apps-script/src/authorize.ts`); lỗi web →
+  `webError` hiện trên trang; `blindHidden_` giấu band bài chờ chấm mù; giao diện `src/pages/classroom/history.ts`.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

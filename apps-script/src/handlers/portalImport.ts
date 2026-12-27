@@ -363,6 +363,71 @@ function essaysStatus(ctx: Ctx, payload: unknown) {
   };
 }
 
+/**
+ * 28/12: every Writing essay of one student (by email), for the teacher's student page in the class
+ * system: timed assignments and essays the teacher uploaded never pass through Google Classroom, so
+ * their results exist only here. Essays removed from the queue before scoring are left out.
+ */
+function studentEssays(ctx: Ctx, payload: unknown) {
+  const r = new Reader(payload);
+  checkSecret(ctx, r);
+  const email = r.str('email', { max: 200 }).trim().toLowerCase();
+  r.done();
+  const users = new Set(
+    ctx.db.find('Users', (u) => u.email.trim().toLowerCase() === email).map((u) => u.id),
+  );
+  const essays = ctx.db.find(
+    'Essays',
+    (e) => users.has(e.student_id) && (e.status === 'scored' || !e.withdrawn_at),
+  );
+  const ids = new Set(essays.map((e) => e.id));
+  const scores = new Map(
+    ctx.db.find('Scores', (s) => ids.has(s.essay_id)).map((s) => [s.essay_id, s] as const),
+  );
+  const sent = new Map<string, string>();
+  for (const x of ctx.db.find(
+    'EmailEvents',
+    (x) =>
+      ids.has(x.essay_id) &&
+      (x.type === 'result' || x.type === 'result_resent') &&
+      x.status === 'sent',
+  ))
+    if (x.created_at > (sent.get(x.essay_id) ?? '')) sent.set(x.essay_id, x.created_at);
+  const assignments = new Map(ctx.db.all('Assignments').map((a) => [a.id, a] as const));
+  const topics = new Map(ctx.db.all('Topics').map((t) => [t.id, t.label] as const));
+  return {
+    essays: essays.map((e) => {
+      const s = scores.get(e.id);
+      const a = assignments.get(e.assignment_id);
+      return {
+        id: e.id,
+        source: e.source,
+        status: e.status,
+        taskType: e.task_type,
+        rewrite: Boolean(e.parent_essay_id),
+        assignment: a?.title ?? '',
+        dueAt: a?.closes_at ?? '',
+        topic: topics.get(e.topic_id) ?? '',
+        testDate: e.test_date,
+        submittedAt: e.submitted_at,
+        scoredAt: e.scored_at,
+        sentAt: sent.get(e.id) ?? '',
+        wordCount: Number(e.word_count) || 0,
+        score: s
+          ? {
+              c1: s.criterion_1,
+              c2: s.criterion_2,
+              c3: s.criterion_3,
+              c4: s.criterion_4,
+              overall: s.overall,
+              comment: String(s.general_comment ?? '').slice(0, 1500),
+            }
+          : null,
+      };
+    }),
+  };
+}
+
 /** The PortalLinks tab, created with its header row when it does not exist yet. */
 export function ensurePortalLinks(ctx: Ctx): boolean {
   const sp = ctx.svc.spreadsheet;
@@ -448,6 +513,7 @@ export const portalImportActions: Record<string, ActionDef> = {
   'portal.health': { write: false, handler: (ctx, p) => health(ctx, p) },
   'portal.essays.import': { write: true, handler: (ctx, p) => importEssay(ctx, p) },
   'portal.essays.status': { write: false, handler: (ctx, p) => essaysStatus(ctx, p) },
+  'portal.student.essays': { write: false, handler: (ctx, p) => studentEssays(ctx, p) },
   'portal.vocab': { write: false, handler: (ctx, p) => vocabByStudent(ctx, p) },
   'portal.essays.tag': { write: true, handler: (ctx, p) => tagEssays(ctx, p) },
   'portal.signin': { write: true, handler: (ctx, p) => signIn(ctx, p) },

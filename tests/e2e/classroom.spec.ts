@@ -366,3 +366,19 @@ test('the Students page picks a class first, then a student (27/12)', async ({ p
   await page.getByText(/← Danh sách lớp/).click();
   await expect(page.locator('.cl-students')).toBeVisible();
 });
+
+test('a student’s page lists every assignment with its score, Writing on the web included (28/12)', async ({
+  page,
+}) => {
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
+  await page.goto('#/lop/hoc-sinh?email=demo.binh@example.com');
+  const box = page.getByTestId('history');
+  await expect(box.getByRole('heading', { name: /^Lịch sử làm bài/ })).toBeVisible();
+  const web = box.locator('tr', { hasText: 'Writing Final' });
+  await expect(web.getByText('Bài thầy tải lên web')).toBeVisible();
+  await web.getByRole('button', { name: /^Chi tiết/ }).click();
+  await expect(box.getByText('Bài viết rõ ý.')).toBeVisible();
+  await box.getByLabel('Kỹ năng').selectOption('Reading');
+  await expect(box.getByText('Writing Final')).toHaveCount(0);
+});

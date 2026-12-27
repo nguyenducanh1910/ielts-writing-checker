@@ -499,3 +499,13 @@ Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồ
 - Ô "Tìm học sinh" tìm theo tên hoặc email ở mọi lớp (gõ không dấu cũng được).
 - Tên hiển thị được làm gọn (bỏ số thứ tự "31.", ký tự thừa, viết hoa chữ đầu); tên trên Classroom không đổi.
   Tài khoản của thầy không còn nằm trong danh sách; em học 2 lớp thì có ở cả 2 lớp.
+
+## 40. Lịch sử làm bài đầy đủ của từng học sinh (2026-12-28.1)
+
+Trang Học sinh → bấm tên một em: trên cùng có **Lịch sử làm bài**, mỗi bài một dòng (mới nhất ở trên): hạn nộp, nộp lúc nào
+(đúng hạn / muộn / không nộp / đã làm nhưng quên bấm Nộp), điểm, band. Bấm "Chi tiết" để xem nhận xét, file nhận xét, bài làm.
+
+- Gồm bài trên Classroom, bài đã lưu trữ, và bài Writing chỉ có trên web (bài hẹn giờ, bài thầy tải lên như Final).
+- Bài từ trước khi có hệ thống chấm chỉ có thông tin nộp, không có điểm.
+- Bài đang chờ chấm mù không hiện band ở trang này cho đến khi thầy nhập band của mình.
+- Bảng lớp: bài đã có điểm mà HS quên bấm Nộp được tính là đã làm, không tính quá hạn.

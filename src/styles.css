@@ -2767,3 +2767,19 @@ a.cl-stat:hover {
 .cl-chip.cl-bad {
   background: #fde2e1;
 }
+
+/* 28/12: lịch sử làm bài của một học sinh */
+.cl-hist-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.cl-history th[scope='row'] {
+  text-align: left;
+  font-weight: 400;
+}
+.cl-hist-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
