@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-28.1';
+const CLASSROOM_VERSION = '2026-12-28.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -5941,7 +5941,7 @@ function isArchived_(rowId, due) {
 function archiveRows_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(SH_ARCHIVE);
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, SUB_HEADERS.length).getValues();
+  return sh.getRange(2, 1, sh.getLastRow() - 1, SUB_HEADERS.length).getValues().map(fixScoreDate_);
 }
 /** Bài nộp đang theo dõi + bài lưu trữ, để xem lịch sử (chỉ đọc, không dùng chỉ số dòng để ghi). */
 function subHistory_() { return readTable_(SH.SUB, SUB_HEADERS).rows.concat(archiveRows_()); }
@@ -7892,12 +7892,34 @@ function cellSame_(a, b) {
  * writeGrade_/flushGrades_/writeCols_ ghi qua t.rawSh vì đã cập nhật t.rows cùng lúc (bản nhớ vẫn đúng).
  */
 let TABLE_MEMO_ = null;
+/** Google Sheet tự hiểu điểm "7/8" thành ngày 07/08 (mọi bài có tổng ≤ 12 câu): đổi lại thành điểm "đúng/tổng". */
+function fixScoreDate_(r) {
+  const v = r[S['Điểm']];
+  if (v instanceof Date) r[S['Điểm']] = v.getDate() + '/' + (v.getMonth() + 1);
+  return r;
+}
+/** Đặt cột Điểm là chữ và ghi lại các ô đã thành ngày (1 lần mỗi bản mới). */
+function healScoreColumn_() {
+  const sh = sheet_(SH.SUB);
+  const last = sh.getLastRow();
+  const col = S['Điểm'] + 1;
+  sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
+  if (last < 2) return 0;
+  let n = 0;
+  sh.getRange(2, col, last - 1, 1).getValues().forEach((v, i) => {
+    if (!(v[0] instanceof Date)) return;
+    sh.getRange(i + 2, col).setValue(v[0].getDate() + '/' + (v[0].getMonth() + 1));
+    n++;
+  });
+  return n;
+}
 function readTable_(name, headers) {
   const memo = TABLE_MEMO_;
   if (memo && memo[name] && memo[name].headers.length === headers.length) return memo[name];
   const raw = sheet_(name);
   const last = raw.getLastRow();
   const rows = last > 1 ? raw.getRange(2, 1, last - 1, headers.length).getValues() : [];
+  if (name === SH.SUB) rows.forEach(fixScoreDate_);
   const t = { sh: raw, rawSh: raw, rows, orig: rows.map(r => r.slice()), headers };
   if (memo && typeof Proxy === 'function') {
     try {
@@ -8498,6 +8520,7 @@ function recheckIncompleteFiles_() {
 function recheckWritingSkips_() {
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('WRITING_RECHECK_VER') === CLASSROOM_VERSION) return '';
+  try { healScoreColumn_(); } catch (e) { log_('Sửa cột Điểm', 'Không ghi lại được điểm bị đổi thành ngày: ' + e.message); }
   const t = readTable_(SH.SUB, SUB_HEADERS);
   let n = 0, nAi = 0;
   t.rows.forEach((r, i) => {

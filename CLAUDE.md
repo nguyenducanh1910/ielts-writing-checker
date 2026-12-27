@@ -119,6 +119,8 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
 - **28/12 (`2026-12-28.1`):** `student.progress` (chỉ thầy) trả `history` = Classroom + lưu trữ (`historyItem_`) + bài Writing chỉ
   có trên web (`webHistory_` → `portal.student.essays`, action mới phải thêm vào `apps-script/src/authorize.ts`); lỗi web →
   `webError` hiện trên trang; `blindHidden_` giấu band bài chờ chấm mù; giao diện `src/pages/classroom/history.ts`.
+  `2026-12-28.2`: điểm "7/8" bị Sheet đổi thành ngày (~50 ô L19–L26): `fixScoreDate_` khi đọc, `healScoreColumn_` ghi lại
+  và đặt cột Điểm dạng chữ (chạy 1 lần mỗi bản mới, trong `recheckWritingSkips_`).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

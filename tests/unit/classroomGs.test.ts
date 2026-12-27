@@ -852,6 +852,24 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.studentProgress_('an@x.com', true).history ?? null).toBeNull();
   });
 
+  it('turns scores Google Sheets stored as dates back into right/total (28/12)', () => {
+    const wrote: unknown[] = [];
+    const cells = [['28/40'], [null as unknown], ['']];
+    const range = (row: number) => ({
+      setNumberFormat: (f: string) => wrote.push(f),
+      getValues: () => cells,
+      setValue: (v: string) => wrote.push([row, v]),
+    });
+    const gs = load({});
+    cells[1] = [vm.runInContext('new Date(2026, 7, 7)', gs)];
+    const r: unknown[] = new Array(23).fill('');
+    r[gs.__.S['Điểm']] = cells[1][0];
+    expect(gs.fixScoreDate_(r)[gs.__.S['Điểm']]).toBe('7/8');
+    gs.sheet_ = () => ({ getLastRow: () => 4, getMaxRows: () => 100, getRange: range });
+    expect(gs.healScoreColumn_()).toBe(1);
+    expect(wrote).toEqual(['@', [3, '7/8']]);
+  });
+
   it('plays Listening audio once on the web, then opens it after the Form is submitted (27/12)', () => {
     const props = memoryProps();
     const cache: Record<string, string> = {};
@@ -1029,6 +1047,7 @@ describe('class system code (classroom/Code.gs)', () => {
     const props = memoryProps();
     const cells: Array<[number, unknown[]]> = [];
     const gs = load({ PropertiesService: props.service });
+    gs.healScoreColumn_ = () => 0;
     const S = gs.__.S;
     const row = (status: string, sent = '') => {
       const r: unknown[] = new Array(40).fill('');
