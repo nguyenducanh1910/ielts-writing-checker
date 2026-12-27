@@ -455,4 +455,17 @@ export interface StudentListItem {
   email: string;
   name: string;
   className: string;
+  /** 27/12: per class — assignments turned in / total, incomplete, overdue, latest band. */
+  done?: number;
+  total?: number;
+  incomplete?: number;
+  missing?: number;
+  lastBand?: number | '';
+  lastSkill?: string;
+}
+
+export interface StudentClass {
+  name: string;
+  active: boolean;
+  students: number;
 }

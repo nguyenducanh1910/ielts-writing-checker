@@ -113,6 +113,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   `me.listen.chunk` (Drive `alt=media` + Range, `LISTEN_CHUNK_` 4 MB, chặn khi đã nghe xong mà chưa nộp),
   `me.listen.progress` (Script Property `LSN_<token>_<hash email>`, chỉ tiến; `listenPrune_` xoá sau 45 ngày);
   trang `src/pages/classroom/listen.ts` (thi thật: không controls, chặn tua lùi, lưu vị trí 8s/lần + localStorage).
+- **27/12 (`2026-12-27.2`):** trang Học sinh (`teacherProgressPage`): `student.list` trả `classes` (đang theo dõi theo
+  `pCourses_`, lớp cũ `active: false`) + mỗi HS × lớp 1 dòng (done/total/incomplete/missing/lastBand), bỏ email của thầy
+  (`Session` + `reportEmail`), tên qua `displayStudentName_`; giao diện chọn lớp → bảng → `?lop=&email=`, ô tìm không dấu.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

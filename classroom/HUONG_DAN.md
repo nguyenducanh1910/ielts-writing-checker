@@ -490,3 +490,12 @@ Lượt 2h sáng 16/12 bị Google dừng (quá 6 phút) ở bước hội đồ
 - File nghe không được chia sẻ link Drive cho học sinh; web tải audio từng phần (khoảng 30 giây cho file 30MB).
   Học sinh rành máy tính vẫn có thể tìm cách lưu file, nên đây là cách chặn được hầu hết, không tuyệt đối.
 - Trên Google Sheet "Giao bài" cũng có cột "Audio nghe 1 lần" (tick) nếu thầy giao bằng sheet.
+
+## 39. Trang Học sinh: chọn lớp trước (2026-12-27.2)
+
+- Trên cùng là hàng nút các lớp đang theo dõi (kèm số học sinh). Lớp đã kết thúc gom trong mục "Lớp cũ".
+- Chọn lớp → bảng học sinh của lớp: số bài đã nộp, số bài nộp thiếu, số bài quá hạn chưa nộp, band gần nhất.
+  Bấm tên một em để xem tiến bộ chi tiết; "← Danh sách lớp" để quay lại.
+- Ô "Tìm học sinh" tìm theo tên hoặc email ở mọi lớp (gõ không dấu cũng được).
+- Tên hiển thị được làm gọn (bỏ số thứ tự "31.", ký tự thừa, viết hoa chữ đầu); tên trên Classroom không đổi.
+  Tài khoản của thầy không còn nằm trong danh sách; em học 2 lớp thì có ở cả 2 lớp.

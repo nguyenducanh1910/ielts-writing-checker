@@ -731,6 +731,50 @@ describe('class system code (classroom/Code.gs)', () => {
     ]);
   });
 
+  it('lists students by class with tidy names, old classes apart, without the teacher (27/12)', () => {
+    const gs = load({ Session: { getEffectiveUser: () => ({ getEmail: () => 'teacher@x.com' }) } });
+    expect(gs.displayStudentName_('31.Dương Văn Tiến')).toBe('Dương Văn Tiến');
+    expect(gs.displayStudentName_('Khuê Minh\\')).toBe('Khuê Minh');
+    expect(gs.displayStudentName_('trung kiên')).toBe('Trung Kiên');
+    const S = gs.__.S;
+    const row = (
+      cls: string,
+      cid: string,
+      name: string,
+      email: string,
+      st: string,
+      band: unknown = '',
+    ) => {
+      const r: unknown[] = new Array(40).fill('');
+      r[S['Lớp']] = cls;
+      r[S['Course ID']] = cid;
+      r[S['Học sinh']] = name;
+      r[S['Email']] = email;
+      r[S['Trạng thái']] = st;
+      r[S['Band']] = band;
+      r[S['Kỹ năng']] = 'Speaking';
+      return r;
+    };
+    gs.pCourses_ = () => [{ id: 'k230', name: 'K230' }];
+    gs.getConfig_ = () => ({ reportEmail: 'teacher@x.com' });
+    gs.subHistory_ = () => [
+      row('K230', 'k230', 'trung kiên', 'kien@x.com', 'Đã nộp', 6),
+      row('K230', 'k230', 'trung kiên', 'kien@x.com', 'Thiếu (quá hạn)'),
+      row('K230', 'k230', 'Đức Anh Nguyễn', 'teacher@x.com', 'Đã nộp'),
+      row('IELTS 9', 'old', 'trang phan thu', 'thu@x.com', 'Đã nộp'),
+      row('IELTS 9', 'old', 'trung kiên', 'kien@x.com', 'Đã nộp'),
+    ];
+    const r = gs.portalStudentList_();
+    expect(r.classes).toEqual([
+      { name: 'K230', active: true, students: 1 },
+      { name: 'IELTS 9', active: false, students: 2 },
+    ]);
+    const kien = r.students.find((x: any) => x.className === 'K230');
+    expect(kien).toMatchObject({ name: 'Trung Kiên', done: 1, total: 2, missing: 1, lastBand: 6 });
+    expect(r.students.some((x: any) => x.email === 'teacher@x.com')).toBe(false);
+    expect(r.students.filter((x: any) => x.email === 'kien@x.com')).toHaveLength(2);
+  });
+
   it('plays Listening audio once on the web, then opens it after the Form is submitted (27/12)', () => {
     const props = memoryProps();
     const cache: Record<string, string> = {};

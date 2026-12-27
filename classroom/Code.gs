@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-27.1';
+const CLASSROOM_VERSION = '2026-12-27.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -8898,15 +8898,56 @@ function parseWrongList_(summary) {
   return out;
 }
 
+/** Tên hiển thị gọn: bỏ số thứ tự / ký tự thừa, viết hoa chữ đầu mỗi từ (tên trên Classroom không đổi). */
+function displayStudentName_(name) {
+  const t = cleanStudentName_(String(name || '').replace(/[\\/|_*]+/g, ' ')).replace(/[.,;:\-]+$/, '').trim();
+  return t.split(' ').map(w => w ? w.charAt(0).toLocaleUpperCase('vi') + w.slice(1) : w).join(' ');
+}
+
+/**
+ * 27/12: trang Học sinh chọn lớp trước. Mỗi HS × lớp 1 dòng kèm số bài, band gần nhất, bài nộp thiếu / chưa nộp quá
+ * hạn; lớp đang theo dõi (sheet Lớp học) trước, lớp cũ (chỉ còn trong lưu trữ) gom riêng; bỏ tài khoản của thầy.
+ */
 function portalStudentList_() {
-  const seen = {}, out = [];
+  const active = {};
+  pCourses_().forEach(c => { active[c.id] = c.name; });
+  const skip = {};
+  try { skip[Session.getEffectiveUser().getEmail().toLowerCase()] = true; } catch (e) { /* bỏ qua */ }
+  try { const r = String(getConfig_().reportEmail || '').trim().toLowerCase(); if (r) skip[r] = true; } catch (e) { /* bỏ qua */ }
+  const now = Date.now();
+  const by = {}, classes = {};
   subHistory_().forEach(r => {
     const e = String(r[S['Email']] || '').trim().toLowerCase();
-    if (!e || seen[e]) return;
-    seen[e] = true;
-    out.push({ email: e, name: pStr_(r[S['Học sinh']]), className: pStr_(r[S['Lớp']]) });
+    if (!e || skip[e]) return;
+    const cls = pStr_(r[S['Lớp']]) || '(không rõ lớp)';
+    const cid = pStr_(r[S['Course ID']]);
+    const key = e + '|' + cls;
+    const c = classes[cls] || (classes[cls] = { name: cls, active: !!active[cid], students: 0 });
+    if (active[cid]) c.active = true;
+    let x = by[key];
+    if (!x) {
+      x = by[key] = { email: e, name: displayStudentName_(r[S['Học sinh']]) || e, className: cls,
+        done: 0, total: 0, incomplete: 0, missing: 0, lastBand: '', lastSkill: '', lastAt: 0 };
+      c.students++;
+    }
+    x.total++;
+    const st = pStr_(r[S['Trạng thái']]);
+    const turned = st === STATUS.ON_TIME || st === STATUS.LATE || st === STATUS.RETURNED;
+    if (turned) x.done++;
+    const due = r[S['Hạn nộp']] instanceof Date ? r[S['Hạn nộp']].getTime() : 0;
+    if (st === STATUS.MISSING || (!turned && due && due < now)) x.missing++;
+    if (pGradeKind_(r[S['Trạng thái chấm']], r) === 'incomplete') x.incomplete++;
+    const band = r[S['Band']];
+    const at = r[S['Nộp lúc']] instanceof Date ? r[S['Nộp lúc']].getTime() : due;
+    if (band !== '' && band !== null && !isNaN(Number(band)) && at >= x.lastAt) {
+      x.lastAt = at; x.lastBand = Number(band); x.lastSkill = pStr_(r[S['Kỹ năng']]).split(/\s|\(/)[0];
+    }
   });
-  return { students: out.sort((a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name, 'vi')) };
+  const students = Object.keys(by).map(k => { const x = by[k]; delete x.lastAt; return x; })
+    .sort((a, b) => a.className.localeCompare(b.className, 'vi') || a.name.localeCompare(b.name, 'vi'));
+  const list = Object.keys(classes).map(k => classes[k])
+    .sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'vi', { numeric: true }));
+  return { classes: list, students };
 }
 
 /**

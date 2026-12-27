@@ -463,9 +463,32 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
         : 'Cập nhật nhanh 2 lớp, 3 bài tập, 40 lượt nộp (0 mới).',
     }),
     'student.list': () => ({
-      students: CLASSES.flatMap((c) =>
-        NAMES[c.id].map(([name, email]) => ({ email, name, className: c.name })),
-      ),
+      classes: [
+        ...CLASSES.map((c) => ({ name: c.name, active: true, students: NAMES[c.id].length })),
+        { name: 'IELTS 9 (cũ)', active: false, students: 1 },
+      ],
+      students: [
+        ...CLASSES.flatMap((c) =>
+          NAMES[c.id].map(([name, email], i) => ({
+            email,
+            name,
+            className: c.name,
+            done: 3,
+            total: 4,
+            incomplete: i === 0 ? 1 : 0,
+            missing: 1,
+            lastBand: 6,
+            lastSkill: 'Speaking',
+          })),
+        ),
+        {
+          email: 'old@example.com',
+          name: 'Học Sinh Cũ',
+          className: 'IELTS 9 (cũ)',
+          done: 1,
+          total: 1,
+        },
+      ],
     }),
     'student.progress': (p) => progress(String(p.email ?? ''), false),
     'class.refresh': () => ({ added: [], newClasses }),

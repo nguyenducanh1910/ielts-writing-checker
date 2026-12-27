@@ -6,8 +6,8 @@ import { h, replace } from '../../dom';
 import { navigate } from '../../router';
 import type { RouteContext } from '../../router';
 import { COLORS, chartBox } from '../../ui/charts';
-import { async, empty, field, notice, selectEl } from '../../ui/components';
-import type { Progress, ProgressPoint, StudentListItem } from './types';
+import { async, empty, field, notice } from '../../ui/components';
+import type { Progress, ProgressPoint, StudentClass, StudentListItem } from './types';
 import { pageHeader, statTile, viDate } from './ui';
 
 const SKILLS: ProgressPoint['skill'][] = ['Reading', 'Listening', 'Writing', 'Speaking'];
@@ -200,45 +200,154 @@ export function studentProgressPage(): Node {
   );
 }
 
+const fold = (x: string) =>
+  x
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase();
+
+/**
+ * 27/12: chọn lớp trước (lớp đang theo dõi, lớp cũ gom riêng), bảng học sinh của lớp, ô tìm tên ở mọi lớp.
+ * Bấm một em để xem tiến bộ chi tiết.
+ */
+function studentTable(rows: StudentListItem[], showClass: boolean, open: (s: StudentListItem) => void) {
+  if (!rows.length) return empty('Không có học sinh nào.');
+  return h(
+    'div',
+    { class: 'table-wrap' },
+    h(
+      'table',
+      { class: 'cl-table cl-students' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          ...['Học sinh', ...(showClass ? ['Lớp'] : []), 'Đã nộp', 'Nộp thiếu', 'Quá hạn', 'Band gần nhất'].map(
+            (t) => h('th', { scope: 'col' }, t),
+          ),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        ...rows.map((s) => {
+          const link = h('a', { href: '#', class: 'cl-student-link' }, s.name);
+          link.addEventListener('click', (e) => {
+            e.preventDefault();
+            open(s);
+          });
+          return h(
+            'tr',
+            null,
+            h('th', { scope: 'row' }, link, h('div', { class: 'cl-muted cl-small' }, s.email)),
+            showClass ? h('td', null, s.className) : null,
+            h('td', null, s.total ? `${s.done ?? 0}/${s.total}` : '—'),
+            h('td', null, s.incomplete ? h('span', { class: 'cl-chip cl-warn' }, String(s.incomplete)) : '—'),
+            h('td', null, s.missing ? h('span', { class: 'cl-chip cl-bad' }, String(s.missing)) : '—'),
+            h(
+              'td',
+              null,
+              s.lastBand === '' || s.lastBand === undefined ? '—' : `${s.lastBand}${s.lastSkill ? ` · ${s.lastSkill}` : ''}`,
+            ),
+          );
+        }),
+      ),
+    ),
+  );
+}
+
 export function teacherProgressPage(ctx: RouteContext): Node {
   const email = ctx.query.get('email') ?? '';
-  const detail = h('div', { 'aria-live': 'polite' });
+  const wantClass = ctx.query.get('lop') ?? '';
+  const go = (cls: string, mail = '') => {
+    const q = new URLSearchParams();
+    if (cls) q.set('lop', cls);
+    if (mail) q.set('email', mail);
+    const qs = q.toString();
+    navigate(qs ? `/lop/hoc-sinh?${qs}` : '/lop/hoc-sinh');
+  };
   return h(
     'section',
     { class: 'page cl-page' },
     async(
-      () => classroom<{ students: StudentListItem[] }>('student.list'),
+      () => classroom<{ students: StudentListItem[]; classes?: StudentClass[] }>('student.list'),
       (list) => {
-        const sel = selectEl(
-          'email',
-          list.students.map((s) => ({ value: s.email, label: `${s.name} · ${s.className}` })),
-          email,
-          'Chọn học sinh…',
-        );
-        sel.addEventListener('change', () =>
-          navigate(
-            sel.value ? `/lop/hoc-sinh?email=${encodeURIComponent(sel.value)}` : '/lop/hoc-sinh',
-          ),
-        );
+        const classes = list.classes ?? [];
+        const current =
+          classes.find((c) => c.name === wantClass)?.name ??
+          (classes.find((c) => c.active) ?? classes[0])?.name ??
+          '';
         if (email) {
-          replace(
-            detail,
+          const who = list.students.find((s) => s.email === email && (!wantClass || s.className === wantClass));
+          const back = h('a', { href: '#', class: 'cl-back' }, `← Danh sách lớp ${current}`);
+          back.addEventListener('click', (e) => {
+            e.preventDefault();
+            go(current);
+          });
+          return [
+            pageHeader(who?.name ?? 'Học sinh', who ? `${who.className} · ${who.email}` : email),
+            h('p', null, back),
             async(
               () => classroom<Progress>('student.progress', { email }),
               (d) => progressView(d, true),
               'Đang tải…',
             ),
-          );
-        } else {
-          replace(
-            detail,
-            empty('Chọn một học sinh để xem band theo thời gian, lỗi hay gặp và câu sai gần đây.'),
-          );
+          ];
         }
+        const chip = (c: StudentClass) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `cl-class-btn${c.name === current ? ' is-active' : ''}`,
+              'aria-pressed': c.name === current ? 'true' : 'false',
+              onclick: () => go(c.name),
+            },
+            c.name,
+            h('span', { class: 'cl-muted' }, ` · ${c.students}`),
+          );
+        const activeCls = classes.filter((c) => c.active);
+        const oldCls = classes.filter((c) => !c.active);
+        const oldBox = oldCls.length
+          ? h(
+              'details',
+              { class: 'cl-old-classes', open: oldCls.some((c) => c.name === current) },
+              h('summary', null, `Lớp cũ (${oldCls.length})`),
+              h('div', { class: 'cl-class-row' }, ...oldCls.map(chip)),
+            )
+          : null;
+        const open = (s: StudentListItem) => go(s.className, s.email);
+        const area = h('div', { 'aria-live': 'polite' });
+        const search = h('input', {
+          type: 'search',
+          name: 'q',
+          placeholder: 'Tìm tên hoặc email ở mọi lớp…',
+        }) as HTMLInputElement;
+        const show = () => {
+          const q = fold(search.value.trim());
+          if (q) {
+            const hits = list.students.filter((s) => fold(`${s.name} ${s.email}`).includes(q));
+            replace(area, h('h2', null, `Kết quả tìm (${hits.length})`), studentTable(hits, true, open));
+          } else {
+            const rows = list.students.filter((s) => s.className === current);
+            replace(area, h('h2', null, `${current} · ${rows.length} học sinh`), studentTable(rows, false, open));
+          }
+        };
+        search.addEventListener('input', show);
+        show();
         return [
-          pageHeader('Học sinh', 'Tiến bộ của từng học sinh (kể cả kết quả chưa gửi).'),
-          h('div', { class: 'card cl-form' }, field({ label: 'Học sinh', control: sel })),
-          detail,
+          pageHeader('Học sinh', 'Chọn lớp, rồi bấm tên một em để xem tiến bộ (kể cả kết quả chưa gửi).'),
+          h(
+            'div',
+            { class: 'card cl-form' },
+            h('div', { class: 'cl-class-row', role: 'group', 'aria-label': 'Lớp' }, ...activeCls.map(chip)),
+            oldBox,
+            field({ label: 'Tìm học sinh', control: search }),
+          ),
+          area,
         ];
       },
       'Đang tải danh sách học sinh…',

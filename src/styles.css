@@ -2725,3 +2725,45 @@ a.cl-stat:hover {
 .ls-test .btn-primary {
   margin: 8px 0;
 }
+
+/* 27/12: trang Học sinh — chọn lớp, bảng học sinh */
+.cl-class-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cl-class-btn {
+  border: 1px solid var(--border, #cfd8d3);
+  background: #fff;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.cl-class-btn.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.cl-class-btn.is-active .cl-muted {
+  color: #e6f0eb;
+}
+.cl-old-classes summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.cl-students th[scope='row'] {
+  text-align: left;
+  font-weight: 400;
+}
+.cl-student-link {
+  font-weight: 700;
+}
+.cl-chip.cl-warn {
+  background: #fff3d6;
+}
+.cl-chip.cl-bad {
+  background: #fde2e1;
+}

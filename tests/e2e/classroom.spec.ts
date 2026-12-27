@@ -186,7 +186,8 @@ test('teacher sees one student’s progress; the student reviews wrong answers',
   await page.goto(await loginLink(page, 'admin@example.com'));
   await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
   await page.getByRole('link', { name: 'Học sinh', exact: true }).click();
-  await page.getByLabel('Học sinh').selectOption('demo.binh@example.com');
+  await page.getByLabel('Tìm học sinh').fill('demo.binh');
+  await page.locator('.cl-students').getByRole('link').first().click();
   await expect(page.getByRole('heading', { name: 'Band theo thời gian' })).toBeVisible();
   await expect(page.getByText('Không theo dõi việc đổi ý').first()).toBeVisible();
 
@@ -343,4 +344,25 @@ test('the teacher can choose "audio heard once" for a Listening assignment (27/1
   await expect(box).toBeHidden();
   await page.getByLabel('Loại bài').selectOption('Listening');
   await expect(box).toBeVisible();
+});
+
+test('the Students page picks a class first, then a student (27/12)', async ({ page }) => {
+  await page.goto(await loginLink(page, 'admin@example.com'));
+  await expect(page.getByRole('heading', { name: /^Chào/ })).toBeVisible();
+  await page.goto('#/lop/hoc-sinh');
+  const group = page.getByRole('group', { name: 'Lớp' });
+  const first = group.getByRole('button').first();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.cl-students tbody tr').first()).toBeVisible();
+  // Old classes are folded away.
+  await expect(page.getByText('Học Sinh Cũ')).toBeHidden();
+  await page.getByText('Lớp cũ (1)').click();
+  await page.getByRole('button', { name: /IELTS 9 \(cũ\)/ }).click();
+  await expect(page.getByRole('link', { name: 'Học Sinh Cũ' })).toBeVisible();
+  // Search across classes, open a student, come back.
+  await page.getByLabel('Tìm học sinh').fill('binh');
+  await page.locator('.cl-students').getByRole('link').first().click();
+  await expect(page.getByText(/← Danh sách lớp/)).toBeVisible();
+  await page.getByText(/← Danh sách lớp/).click();
+  await expect(page.locator('.cl-students')).toBeVisible();
 });
