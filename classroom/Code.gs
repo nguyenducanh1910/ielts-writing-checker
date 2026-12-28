@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-28.3';
+const CLASSROOM_VERSION = '2026-12-28.4';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -2131,7 +2131,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
     }
   } else {
     const essay = writingEssay_(r, cw, skill, cfg, false);
-    if (essay.text) content = { parts: [{ text: essay.text }], notes: [] };
+    if (essay.text) content = { parts: [{ text: essay.text }], notes: [], sentences: essay.sentences };
     else if (essay.stop) return { status: essay.stop, stamp: true, noAI: true, resubmit: essay.resubmit, missingTask: essay.missingTask };
     else content = collectFileParts_(String(r[S['File IDs']] || ''), r[S['Bài làm']]);
   }
@@ -2142,6 +2142,7 @@ function gradeAI_(r, cw, skill, cfg, taskCache) {
   }
   const task = getTaskParts_(cw, skill, taskCache);
   const part = isSpeaking ? null : writingPartOf_(cw, skill);
+  if (part && part.sentences) return gradeSentences_(r, skill, part, task, content, cfg, sentencesOf_(cw, part.task));
   if (part) return gradeWritingPart_(r, skill, part, task, content, cfg);
   const crit = isSpeaking ? ['FC', 'LR', 'GRA', 'P'] : [skill === 'Writing Task 1' ? 'TA' : 'TR', 'CC', 'LR', 'GRA'];
 
@@ -3459,6 +3460,12 @@ function getTaskParts_(cw, skill, cache) {
         const img = DriveApp.getFileById(d.writing.task1ImageId);
         parts.push({ inline_data: { mime_type: img.getMimeType(), data: Utilities.base64Encode(img.getBlob().getBytes()) } });
       } catch (e) { /* bỏ qua */ }
+      (d.writing.task1Images || []).forEach(x => {
+        try {
+          const img = DriveApp.getFileById(x);
+          parts.push({ inline_data: { mime_type: img.getMimeType(), data: Utilities.base64Encode(img.getBlob().getBytes()) } });
+        } catch (e) { /* bỏ qua */ }
+      });
     }
     cache[id] = { parts };
     return cache[id];
@@ -4191,6 +4198,8 @@ function writingEssay_(r, cw, skill, cfg, allowOcr) {
   const media = [];
   let sawMarkers = false, sawDoc = false, sawMark = false;
   const others = []; // file Word/Docs không theo mẫu (HS tự tạo file mới)
+  const sentPart = writingPartOf_(cw, skill);
+  const sent = sentPart && sentPart.sentences ? sentencesOf_(cw, task) : null;
   const emptyDocs = []; // file Word/Docs HS nộp nhưng trống
   const ids = String(r[S['File IDs']] || '').split(',').filter(String);
   for (let k = 0; k < ids.length; k++) {
@@ -4199,6 +4208,21 @@ function writingEssay_(r, cw, skill, cfg, allowOcr) {
     const mime = f.getMimeType();
     if (mime === MimeType.GOOGLE_DOCS || mime === DOCX_MIME) {
       sawDoc = true;
+      if (sent) {
+        // Bài "Viết câu": HS viết ngay dưới từng yêu cầu -> so với file đề để tách câu của HS
+        const lines = docLines_(readDocx_(f));
+        const a = sentenceAnswers_(sent, lines, task);
+        if (a.isTemplate) {
+          sawMarkers = true;
+          if (countWords_(a.text) >= 4) return { text: a.text, sentences: a };
+          continue;
+        }
+        const own = lines.map(l => l.t).join('\n').trim();
+        if (own) others.push({ name: f.getName(), text: own });
+        else emptyDocs.push(f.getName());
+        texts.push(own);
+        continue;
+      }
       const paras = readDocxParas_(f);
       const w = parseWriting_(paras);
       if (w.hasMarkers) {
@@ -4228,14 +4252,14 @@ function writingEssay_(r, cw, skill, cfg, allowOcr) {
     // File mẫu còn trống ở Task này nhưng HS nộp bài ở chỗ khác
     const otherText = others.map(o => o.text).join('\n\n');
     const names = others.map(o => '"' + o.name + '"').join(', ');
-    if (countWords_(otherText) >= 50) {
+    if (countWords_(otherText) >= (sent ? 10 : 50)) {
       if (componentsOf_(cw).filter(c => /^Writing/.test(c)).length <= 1) return { text: otherText, note: 'HS viết ở file khác: ' + names };
       return { text: '', stop: 'Lỗi — cần kiểm tra tay: file Writing mẫu còn trống ở Task ' + task + ', HS nộp bài ở file khác (' + names + ')' };
     }
     if (media.length) return { text: '', stop: 'Lỗi — cần kiểm tra tay: file Writing mẫu còn trống ở Task ' + task + ', HS nộp kèm ảnh/PDF (có thể là bài viết tay)' };
     return { text: '', stop: 'Bỏ qua: HS chưa viết Task ' + task + ' (phần ' + (sawMark ? 'dưới dòng "TASK ' + task + ' – Answer"' : 'bài làm dưới đề') + ' trống)', resubmit: 'missingTask', missingTask: task };
   }
-  if (templated && sawDoc) {
+  if (templated && sawDoc && !(sent && texts.some(String))) {
     return { text: '', stop: 'Lỗi: không thấy dòng "TASK ' + task + ' – Answer" trong file Word của HS (có thể đã bị xoá) — cần kiểm tra tay' };
   }
   if (templated && !sawDoc && !media.length) return { text: '', stop: 'Bỏ qua: HS chưa nộp file Writing', resubmit: externalLinks_(r).length ? 'external' : 'noFile' };
@@ -4322,6 +4346,10 @@ const WRITING_PARTS = {
       'Có so sánh, số liệu chọn lọc và chính xác so với biểu đồ, có đơn vị',
       'Từ vựng mô tả xu hướng/so sánh đa dạng, liên kết giữa các câu mạch lạc',
       'Không lặp lại overview, không đưa ý kiến cá nhân'] },
+    // Viết câu (lớp 3.5–4.5): mỗi yêu cầu đánh số viết 1 câu, chấm từng câu theo rubric TATA (gradeSentences_)
+    sent_trend: { label: 'Viết câu – mô tả xu hướng', words: [8, 30], checks: [], sentences: 'trend' },
+    sent_compare: { label: 'Viết câu – so sánh số liệu', words: [8, 30], checks: [], sentences: 'compare' },
+    sent_mixed: { label: 'Viết câu – xu hướng + so sánh', words: [8, 30], checks: [], sentences: 'mixed' },
   },
   2: {
     intro: { label: 'Introduction', words: [35, 75], checks: [
@@ -4348,6 +4376,7 @@ const WRITING_PARTS = {
       'Xác định đúng dạng đề và có quan điểm/hướng trả lời rõ ràng',
       'Có đủ ý chính cho các đoạn thân bài, mỗi ý liên quan trực tiếp tới đề',
       'Mỗi ý có lý do hoặc ví dụ đi kèm', 'Các ý không trùng nhau, sắp xếp hợp lý'] },
+    sent_join: { label: 'Viết câu – câu ghép, câu phức', words: [8, 35], checks: [], sentences: 'join' },
   },
 };
 
@@ -4370,6 +4399,11 @@ function writingPartId_(task, text) {
   if (!t || /^(cả bài|full|whole|toàn bài|-)$/.test(t)) return '';
   if (list[t]) return t;
   const has = re => re.test(t);
+  if (has(/\bcâu\b|sentence/)) {
+    if (task === 2) return 'sent_join';
+    const trend = has(/xu hướng|trend/), comp = has(/so sánh|compar/);
+    return trend === comp ? 'sent_mixed' : trend ? 'sent_trend' : 'sent_compare';
+  }
   const intro = has(/intro|mở bài/), over = has(/overview|tổng quan/), concl = has(/conclu|kết bài|kết luận/);
   const body = has(/body|thân bài/), two = has(/body\s*1\s*(\+|&|và|and|,)\s*(body\s*)?2|bodies|2 đoạn|hai đoạn|thân bài 1\s*(\+|và)\s*2/);
   if (task === 1) {
@@ -4385,6 +4419,12 @@ function writingPartId_(task, text) {
     if (intro) return 'intro';
   }
   return '';
+}
+
+/** "Introduction (khoảng 20–50 từ)" / "Viết câu – … (mỗi yêu cầu 1 câu)" */
+function partNote_(n, id) {
+  const d = WRITING_PARTS[n][id];
+  return d.label + (d.sentences ? ' (mỗi yêu cầu 1 câu)' : ' (khoảng ' + d.words.join('–') + ' từ)');
 }
 
 /** Phần luyện của 1 Task trong bài tập ({ id, label, words, checks }), hoặc null nếu viết cả bài. */
@@ -4486,6 +4526,262 @@ function writePartFeedbackDoc_(r, skill, part, res, cfg) {
     body.appendParagraph(String(res.model_answer_paragraph)).setItalic(true);
   }
   body.appendParagraph('Nhận xét được hỗ trợ bởi AI và đã được giáo viên xem lại.').setItalic(true).setFontSize(9);
+  doc.saveAndClose();
+  return doc.getUrl();
+}
+
+// ---- Bài "Viết câu" (lớp 3.5–4.5): mỗi yêu cầu đánh số viết 1 câu --------------------------------
+/** 5 phần của 1 câu, mỗi phần 0,2 điểm. trend = rubric TATA; compare / join là bản đổi cho hợp dạng câu (thầy duyệt 28/12). */
+const SENTENCE_PARTS_ = {
+  trend: ['Chủ ngữ', 'Động từ', 'Giới từ, mạo từ', 'Số liệu', 'Thời gian'],
+  compare: ['Chủ ngữ 1', 'Động từ be', 'Trạng từ + so sánh', 'than + Chủ ngữ 2', 'Thời gian'],
+  join: ['Mệnh đề 1', 'Từ nối', 'Mệnh đề 2', 'Dấu câu', 'Ngữ pháp, chính tả'],
+};
+const SENTENCE_GUIDE_ = {
+  trend: 'trend = a sentence describing a change over time. Parts in order: (1) Subject: names WHAT is measured, not just the country or item ("The number of cars produced in A", not "A"); (2) Verb: right verb or noun of change, tense, agreement, adverb/adjective form, and the direction and size of the change match the chart; (3) Prepositions and articles (from…to, by, in, at, a/an/the); (4) Data: figures and units match the chart; (5) Time. Accepted structures: "Subject + V + adv" and "There was a/an + adj + N + in + subject".',
+  compare: 'compare = a sentence comparing data. Parts in order: (1) First subject, naming the data ("The number of…", "The figure for…"); (2) Verb "be": present, right tense and agreement; (3) Adverb of degree + comparative/superlative form (significantly/slightly higher, lower, the highest), and it must be TRUE according to the chart; (4) "than" + second subject comparable with the first ("than that of…"); for superlatives this part is the group compared; (5) Time.',
+  join: 'join = one compound or complex sentence. Parts in order: (1) First clause complete (subject + verb) and keeps the given idea; (2) Conjunction fits the logical relation (for, and, nor, but, or, yet, so, because, although, when, if…); (3) Second clause complete and makes sense; (4) Punctuation (comma before a coordinating conjunction, comma after a fronted subordinate clause, full stop, no comma splice); (5) Grammar and spelling.',
+};
+
+/** Đoạn văn của file (có cả đoạn trống, tách xuống dòng mềm). */
+function docLines_(doc) {
+  const src = doc.lines || (doc.paras || []).map(t => ({ t, list: false }));
+  return src.reduce((acc, l) => acc.concat(String(l.t || '').split(/[\r\n\u000b]+/).map((t, k) => ({ t: t.trim(), list: !!l.list && k === 0 }))), []);
+}
+const SENT_DOTS_ = /(?:[._…‥]\s?){4,}|…{2,}|_{2,}/;
+/** Bỏ dòng chấm "………", gạch dưới, mũi tên đầu dòng. */
+function sentClean_(s) {
+  return String(s || '').normalize('NFC').replace(new RegExp(SENT_DOTS_.source, 'g'), ' ').replace(/^[\s→⇒➔➜>=•●▪*]+/, '').replace(/\s+/g, ' ').trim();
+}
+/** "1. From 2018…" -> { n: 1, rest: 'From 2018…' }; không nhận "7.45", "10–17". */
+function sentNum_(s) {
+  const m = String(s || '').trim().match(/^(?:(?:câu|question|sentence)\s*)?(\d{1,2})\s*[.):](?!\d)\s*(.*)$/i);
+  return m ? { n: Number(m[1]), rest: m[2] } : null;
+}
+function sentKey_(s) {
+  const n = sentNum_(sentClean_(s));
+  return sentClean_(n ? n.rest : s).toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s*[.,:;?!]+$/, '').trim();
+}
+
+/** Phần của 1 Task trong file: từ dòng "(WRITING) TASK n" tới Task kia; file không có tiêu đề Task nào -> cả file. */
+function sentenceRegion_(lines, task, scoreOf) {
+  const head = n => new RegExp('^(?:IELTS\\s+)?(?:WRITING\\s*[–—:-]?\\s*)?TASK\\s*' + n + '\\b', 'i');
+  const starts = lines.map((l, i) => (head(task).test(l.t) ? i : -1)).filter(i => i >= 0);
+  const other = lines.findIndex(l => head(3 - task).test(l.t));
+  if (!starts.length) return other >= 0 ? null : { lines, whole: true };
+  // Trang bìa có thể cũng ghi "WRITING TASK 1": lấy phần có nhiều yêu cầu nhất
+  let best = null;
+  starts.forEach(i => {
+    let e = lines.findIndex((l, k) => k > i && head(3 - task).test(l.t));
+    if (e < 0) e = lines.length;
+    const part = lines.slice(i, e), score = scoreOf(part);
+    if (!best || score > best.score) best = { lines: part, whole: false, score };
+  });
+  return best;
+}
+
+/** Các yêu cầu đánh số trong đề: [{ label, num, prompt, key, fill }]. fill: câu cho sẵn một phần, HS điền tiếp. */
+function sentenceItems_(lines) {
+  const stop = lines.findIndex(l => /^(ĐÁP ÁN|ANSWER KEY|TÓM TẮT BÀI HỌC|SAMPLE ANSWERS?)\b/i.test(l.t));
+  const L = stop >= 0 ? lines.slice(0, stop) : lines;
+  const isPart = t => /^(PART|PHẦN|SECTION|EXERCISE|BÀI TẬP|BÀI)\s*\d/i.test(t);
+  const isEx = t => /^(ví dụ|example|e\.g|mẫu)/i.test(sentClean_(sentNum_(t) ? sentNum_(t).rest : t));
+  const cands = [];
+  L.forEach((l, i) => {
+    const num = sentNum_(sentClean_(l.t)) || sentNum_(l.t);
+    if (!l.t || isPart(l.t) || isEx(l.t) || !(num || l.list)) return;
+    const c = { i, num: num ? num.n : 0, dots: SENT_DOTS_.test(l.t), gap: false, more: [] };
+    c.fill = c.dots && !!sentKey_(l.t);
+    const more = [];
+    for (let k = i + 1; k < L.length && more.length <= 3; k++) {
+      const x = L[k];
+      if (!x.t) { c.gap = true; break; }
+      if (!sentClean_(x.t)) { c.dots = true; break; }
+      if (sentNum_(x.t) || x.list || isPart(x.t)) break;
+      more.push(x.t);
+    }
+    if (!c.fill && (c.dots || c.gap) && more.length <= 3) c.more = more;
+    cands.push(c);
+  });
+  let kept = cands;
+  const dots = cands.filter(c => c.dots), gaps = cands.filter(c => c.gap);
+  if (dots.length) kept = dots;
+  else if (gaps.length >= 2 && gaps.length * 2 >= cands.length) kept = gaps;
+  let group = 1, last = 0, prev = -1;
+  const items = kept.map(c => {
+    const cut = prev >= 0 && L.slice(prev + 1, c.i).some(l => isPart(l.t));
+    if (cut || (c.num && c.num <= last)) { group++; last = 0; }
+    const num = c.num || last + 1;
+    last = num; prev = c.i;
+    const t = L[c.i].t, n = sentNum_(sentClean_(t));
+    const shown = c.fill ? t.replace(new RegExp(SENT_DOTS_.source, 'g'), '____').replace(/^\s*\d{1,2}\s*[.):]\s*/, '') : sentClean_(n ? n.rest : t);
+    return { group, num, prompt: [shown].concat(c.more.map(sentClean_)).join(' ').trim().slice(0, 500), key: sentKey_(t),
+      fill: c.fill, pre: c.fill ? sentKey_(t.split(SENT_DOTS_)[0]) : '' };
+  });
+  return items.slice(0, 40).map(x => ({ label: group > 1 ? x.group + '.' + x.num : 'Câu ' + x.num, num: x.num, prompt: x.prompt, key: x.key, fill: x.fill, pre: x.pre }));
+}
+
+/** Đọc đề "Viết câu" của 1 Task: yêu cầu, các dòng có sẵn trong đề (để tách phần HS viết thêm), đề cho AI. */
+function sentenceTask_(lines, task) {
+  const reg = sentenceRegion_(lines, task, part => sentenceItems_(part).length);
+  if (!reg) return null;
+  const items = sentenceItems_(reg.lines);
+  if (!items.length) return null;
+  const keys = [];
+  reg.lines.forEach(l => { const k = sentKey_(l.t); if (k && keys.indexOf(k) < 0) keys.push(k); });
+  return { items, keys, whole: reg.whole, text: reg.lines.map(l => l.t).filter(sentClean_).join('\n').slice(0, 6000) };
+}
+
+function sentencesOf_(cw, task) {
+  const s = ((cwData_(cw).writing || {}).sentences || {})[task];
+  return s && s.items && s.items.length ? s : null;
+}
+
+/** So file của HS với đề -> câu HS viết cho từng yêu cầu. extra: phần không biết thuộc câu nào (AI tự ghép). */
+function sentenceAnswers_(sent, lines, task) {
+  const items = sent.items, known = {};
+  sent.keys.forEach(k => { known[k] = true; });
+  const hits = part => part.filter(l => { const k = sentKey_(l.t); return k && known[k]; }).length;
+  const reg = sentenceRegion_(lines, task, hits) || { lines };
+  const L = reg.lines.filter(l => l.t);
+  const exact = items.map(it => it.key && L.some(l => sentKey_(l.t) === it.key));
+  const starts = (k, p) => p.length >= 3 && k.length > p.length && k.indexOf(p) === 0 && /[^\p{L}\p{N}]/u.test(k.charAt(p.length));
+  // Từ vị trí hiện tại đi tới trước, rồi mới quay lại đầu (đề có 2 yêu cầu giống nhau)
+  const find = (cur, ok) => {
+    for (let k = 1; k <= items.length; k++) { const i = (cur + k + items.length) % items.length; if (ok(items[i], i)) return i; }
+    return -1;
+  };
+  const words = s => String(s).split(/[^\p{L}\p{N}]+/u).filter(String);
+  const near = (a, b) => { const x = words(a), y = words(b); return x.length > 2 && x.filter(w => y.indexOf(w) >= 0).length / Math.max(x.length, y.length) >= 0.75; };
+  const ans = items.map(() => []), extra = [], used = {};
+  let cur = -1;
+  L.forEach(l => {
+    const key = sentKey_(l.t), clean = sentClean_(l.t), num = sentNum_(clean);
+    if (!key) {
+      if (num) { const i = find(cur, it => !it.key && it.num === num.n); if (i >= 0) cur = i; }
+      return;
+    }
+    let i = find(cur, it => it.key === key);
+    if (i >= 0) { cur = i; used[i] = true; return; }
+    if (known[key]) return; // dòng có sẵn trong đề
+    // HS viết tiếp ngay trên dòng yêu cầu, hoặc điền vào chỗ trống
+    const len = it => (it.fill ? it.pre : it.key).length;
+    const can = items.map((it, k) => ({ it, k })).filter(x => !exact[x.k] && !used[x.k] && (x.it.fill ? starts(key, x.it.pre) : x.it.key && starts(key, x.it.key))).sort((a, b) => len(b.it) - len(a.it) || a.k - b.k)[0];
+    if (can) {
+      cur = can.k; used[cur] = true;
+      const body = num ? num.rest : clean;
+      ans[cur].push(can.it.fill ? body : body.slice(can.it.key.length).replace(/^[\s.,:;?!→>=–-]+/, ''));
+      return;
+    }
+    if (num) {
+      i = find(cur, it => !it.key && it.num === num.n);
+      if (i >= 0) { cur = i; ans[i].push(num.rest); return; }
+    }
+    // HS sửa nhầm dòng đề, hoặc viết đè lên yêu cầu: AI tự xem đây có phải bài làm không
+    i = find(cur, (it, k) => it.key && !exact[k] && !used[k] && near(it.key, key));
+    if (i >= 0) { cur = i; used[i] = true; }
+    if (cur >= 0) ans[cur].push(num ? num.rest : clean); else extra.push(clean);
+  });
+  const answers = ans.map(a => a.join(' ').trim());
+  return { isTemplate: hits(reg.lines) >= Math.max(1, sent.keys.length * 0.3), answers, extra: extra.join('\n').trim(),
+    text: items.map((it, k) => (answers[k] ? it.label + ': ' + answers[k] : '')).concat(extra).filter(String).join('\n') };
+}
+
+/** Chấm bài "Viết câu": AI xét từng phần của câu đúng/sai, điểm do hệ thống cộng (mỗi phần 0,2). Không cho band. */
+function gradeSentences_(r, skill, part, task, content, cfg, sent) {
+  if (!sent) return { status: 'Lỗi — cần kiểm tra tay: bài "Viết câu" không có danh sách yêu cầu (giao lại bài)', stamp: true, noAI: true };
+  const items = sent.items, got = content.sentences;
+  const media = got ? [] : content.parts.filter(p => p.inline_data);
+  const loose = got ? got.extra : content.parts.map(p => p.text || '').join('\n').trim();
+  const kinds = part.sentences === 'mixed' ? ['trend', 'compare'] : [part.sentences];
+  const prompt = [
+    'You are an experienced, encouraging IELTS teacher marking SENTENCE-WRITING practice of a beginner class (band 3.5–4.5).',
+    'Each numbered item asks for ONE complete English sentence' + (skill === 'Writing Task 1' ? ' about the chart/table' : '') + '. It is not an essay: never give an IELTS band.',
+    'Mark every sentence on exactly 5 parts, each simply right (true) or wrong (false):',
+    kinds.map(k => '- ' + SENTENCE_GUIDE_[k]).join('\n'),
+    kinds.length > 1 ? 'Set "kind" of each item to "trend" or "compare" according to what the item asks for.' : 'Set "kind" to "' + kinds[0] + '" for every item.',
+    'Rules: one mistake is counted in ONE part only (the best fitting one). If a part is not needed for the item (no figures or time requested or shown, a sentence completed from a given beginning), mark it true. A spelling slip counts in the part where the word is.',
+    skill === 'Writing Task 1' ? 'Check every figure and direction against the chart/table; accept reasonable readings of a chart without exact labels. If no chart or table is given, do not judge figures as wrong.' : '',
+    'Accept any correct sentence, not only the structure you would choose. Do not mark correct English as wrong. If the student only repeats the instruction, treat the item as blank ("answer": "").',
+    'For each item: "answer" = the student sentence copied exactly (including mistakes); "note" of each wrong part = very short explanation in ' + cfg.lang + '; "corrected" = the student sentence with minimal corrections ("" if it is already correct or blank); "sample" = one simple, fully correct model sentence for this item, using the basic structure taught at this level.',
+    'Write "note", "summary", "strengths" and "improvements" in ' + cfg.lang + ' (simple words, no English grammar jargon without a gloss).',
+    'Return JSON only, with this exact shape and one entry per item, in order, "i" from 1 to ' + items.length + ':',
+    JSON.stringify({ sentences: [{ i: 1, kind: kinds.join('|'), answer: '...', parts: [true, false, true, true, true], notes: ['', '...', '', '', ''], corrected: '...', sample: '...' }],
+      summary: '2-3 sentences', strengths: ['...'], improvements: ['the 1-3 most repeated mistakes and how to fix them'] }),
+    '--- EXERCISE SHEET (with chart/table) ---',
+  ].filter(String).join('\n');
+  const list = items.map((it, k) => 'ITEM ' + (k + 1) + ' (' + it.label + '): ' + (it.prompt || '(see the exercise sheet)') + '\nSTUDENT: ' + ((got && got.answers[k]) || '(blank)')).join('\n');
+  const parts = [{ text: prompt }].concat(task.parts)
+    .concat([{ text: '--- ITEMS AND STUDENT SENTENCES ---\n' + list + (loose ? '\n--- STUDENT TEXT NOT YET MATCHED TO AN ITEM (match it by number or meaning) ---\n' + loose : '') +
+      (media.length ? '\n--- THE STUDENT ANSWERS ARE IN THE ATTACHED IMAGE/PDF ---' : '') }]).concat(media);
+  AI_PROVIDER_ = 'gemini';
+  const res = callGemini_(parts, cfg);
+  const byI = {};
+  ((res && res.sentences) || []).forEach(x => { if (x && x.i) byI[Number(x.i)] = x; });
+  const rows = items.map((it, k) => {
+    const x = byI[k + 1], mine = (got && got.answers[k]) || '';
+    const blankSure = got && !mine && !loose;
+    if (!x || (!blankSure && (!Array.isArray(x.parts) || x.parts.length !== 5))) throw new AiEmptyError('AI chưa chấm đủ các câu (' + it.label + '), sẽ thử lại lần sau');
+    const kind = kinds.indexOf(x.kind) >= 0 ? x.kind : kinds[0];
+    const answer = blankSure ? '' : mine || String(x.answer || '').trim();
+    const blank = !answer || (!String(x.answer || '').trim() && !(x.parts || []).some(v => v === true));
+    const ok = blank ? [false, false, false, false, false] : x.parts.map(v => v === true || v === 'true');
+    return { label: it.label, prompt: it.prompt, kind, answer: blank ? '' : answer, ok, points: ok.filter(Boolean).length,
+      notes: ok.map((v, j) => (v || blank ? '' : String((x.notes || [])[j] || ''))), corrected: String(x.corrected || ''), sample: String(x.sample || '') };
+  });
+  // Cộng theo số phần (nguyên) rồi mới chia để không lệch số lẻ
+  const total = rows.reduce((n, x) => n + x.points, 0) / 5;
+  const score = total + '/' + rows.length + ' điểm';
+  const blanks = rows.filter(x => !x.answer).map(x => x.label);
+  const docUrl = writeSentenceDoc_(r, part, { rows, score, summary: res.summary, strengths: res.strengths || [], improvements: res.improvements || [] }, cfg);
+  return {
+    score, band: '',
+    summary: part.label + ': ' + score + ' (' + rows.filter(x => x.points === 5).length + '/' + rows.length + ' câu đúng hoàn toàn' +
+      (blanks.length ? '; chưa viết: ' + blanks.join(', ') : '') + ').' + (res.summary ? '\n' + res.summary : ''),
+    docUrl,
+    status: aiProviderName_(AI_PROVIDER_) ? 'Đã chấm (AI · ' + aiProviderName_(AI_PROVIDER_) + ') — chờ duyệt' : 'Đã chấm (AI) — chờ duyệt',
+    stamp: true,
+  };
+}
+
+function writeSentenceDoc_(r, part, res, cfg) {
+  const title = '[' + r[S['Lớp']] + '] ' + r[S['Bài tập']] + ' - ' + r[S['Học sinh']];
+  let doc;
+  const id = feedbackDocId_(r);
+  if (id) { try { doc = DocumentApp.openById(id); doc.getBody().clear(); } catch (e) { doc = null; } }
+  if (!doc) {
+    doc = DocumentApp.create(title);
+    DriveApp.getFileById(doc.getId()).moveTo(feedbackFolder_(cfg));
+  }
+  const body = doc.getBody(), H = DocumentApp.ParagraphHeading;
+  // Đoạn mới thừa hưởng kiểu chữ của đoạn trước: luôn đặt lại đậm / nghiêng
+  const para = (text, bold, italic) => body.appendParagraph(text).setHeading(H.NORMAL).setBold(!!bold).setItalic(!!italic);
+  const head = (text, h) => body.appendParagraph(text).setBold(false).setItalic(false).setHeading(h);
+  const item = text => body.appendListItem(text).setBold(false).setItalic(false);
+  head(title, H.TITLE);
+  head(part.label + ': ' + res.score, H.HEADING2);
+  if (res.summary) para(String(res.summary));
+  para('Mỗi câu 1 điểm, gồm 5 phần, mỗi phần 0.2 điểm.');
+  Object.keys(SENTENCE_PARTS_).forEach(kind => {
+    const rows = res.rows.filter(x => x.kind === kind);
+    if (!rows.length) return;
+    styleDocTable_(body.appendTable([['Câu'].concat(SENTENCE_PARTS_[kind], ['Điểm'])].concat(rows.map(x =>
+      [x.label].concat(x.ok.map(v => (v ? '✓' : '✗')), [String(x.points / 5)])))));
+    para('');
+  });
+  res.rows.forEach(x => {
+    head(x.label + ' (' + x.points / 5 + ' điểm)' + (x.prompt ? ': ' + x.prompt : ''), H.HEADING3);
+    para('Em viết: ' + (x.answer || '(chưa viết)'));
+    x.ok.forEach((v, j) => { if (!v && x.answer) item(SENTENCE_PARTS_[x.kind][j] + ': ' + (x.notes[j] || 'chưa đúng')); });
+    if (x.answer && x.points < 5 && x.corrected) para('Sửa lại: ' + x.corrected, true);
+    if (x.sample) para('Câu mẫu: ' + x.sample, false, true);
+  });
+  [['Điểm mạnh', res.strengths], ['Cần luyện thêm', res.improvements]].forEach(([h, list]) => {
+    if (!list.length) return;
+    head(h, H.HEADING2);
+    list.forEach(x => item(String(x)));
+  });
+  body.appendParagraph('Nhận xét được hỗ trợ bởi AI và đã được giáo viên xem lại.').setHeading(H.NORMAL).setBold(false).setItalic(true).setFontSize(9);
   doc.saveAndClose();
   return doc.getUrl();
 }
@@ -4924,12 +5220,21 @@ function planWriting_(plan, files) {
   if (!docs.length) throw new PermanentError('Thiếu file Word đề Writing (tên có chữ "Writing")');
   // Thư mục có nhiều file mang chữ "Writing" (đề + "Chữa bài Writing L30", "Hướng dẫn viết bài"…): file đề là file
   // có dòng "TASK n – Answer" để HS viết bài; các file còn lại đính kèm để xem (18/12: lấy nhầm file chữa bài)
-  const pick = pickWritingDoc_(docs);
+  const want = parseWritingParts_(plan.writingPartsText);
+  const sentWant = Object.keys(want).filter(n => WRITING_PARTS[n][want[n]].sentences);
+  const pick = pickWritingDoc_(docs, sentWant);
+  if (!pick && sentWant.length) {
+    throw new PermanentError('Bài "Viết câu": không thấy yêu cầu nào được đánh số trong file Writing (cần 1. … 2. … 3. …, để dòng trống dưới mỗi yêu cầu cho HS viết)');
+  }
   if (!pick) {
     throw new PermanentError('File Writing cần có dòng "TASK 1 – Answer" / "TASK 2 – Answer" để HS viết bài bên dưới' +
       (docs.length > 1 ? ' (đã đọc ' + docs.length + ' file có chữ Writing/viết: ' + docs.map(x => '"' + x.name + '"').join(', ') + ' — không file nào có dòng này)' : ''));
   }
-  const doc = pick.doc, w = pick.w;
+  const doc = pick.doc, w = pick.w, sent = pick.sent || {};
+  sentWant.forEach(n => {
+    if (sent[n] || !w['has' + n]) return;
+    throw new PermanentError('Bài "Viết câu" Task ' + n + ': không thấy yêu cầu nào được đánh số trong "' + pick.item.name + '" (cần 1. … 2. … 3. … dưới dòng "WRITING TASK ' + n + '")');
+  });
   if (docs.length > 1) {
     plan.summaryParts.push('Writing: đề lấy từ "' + pick.item.name + '"; ' + docs.filter(x => x !== pick.item).map(x => '"' + x.name + '"').join(', ') + ' đính kèm để HS xem');
   }
@@ -4939,14 +5244,26 @@ function planWriting_(plan, files) {
   if (w.has1) {
     if (w.task1Prompt.length < 10) throw new PermanentError('Không đọc được đề Writing Task 1 (cần dòng "WRITING TASK 1" trước đề)');
     data.task1Prompt = w.task1Prompt;
-    const img = doc.media.filter(b => b.getBytes().length <= 5 * 1024 * 1024)[0];
+    const imgs = doc.media.filter(b => b.getBytes().length <= 5 * 1024 * 1024);
+    // Bài viết câu có thể có nhiều biểu đồ; bỏ logo/biểu tượng nhỏ
+    const charts = sent[1] ? imgs.filter(b => b.getBytes().length >= 6000) : [];
+    const img = charts[0] || imgs[0];
+    if (charts.length > 1) {
+      data.task1Images = charts.slice(1, 5).map((b, k) => {
+        const png = /png$/i.test(b.getName());
+        return assetsFolder_(plan.folder).createFile(b.setContentType(png ? 'image/png' : 'image/jpeg').setName('_' + plan.session + ' Task 1 chart ' + (k + 2) + (png ? '.png' : '.jpg'))).getId();
+      });
+    }
     // Task 1 dạng bảng số liệu (bảng Word, không có ảnh): lấy bảng lớn nhất làm "biểu đồ"
     const isData = t => { const all = [].concat.apply([], t); return t.length >= 2 && all.filter(c => /\d/.test(c)).length >= Math.max(2, all.length / 4); };
     const table = (doc.tables || []).filter(isData).sort((a, b) => b.length * b[0].length - a.length * a[0].length)[0];
+    if (sent[1] && table) data.task1Prompt += '\n\nTable data:\n' + tableText_(table);
     if (img) {
       const ext = /png$/i.test(img.getName()) ? 'png' : 'jpg';
       img.setContentType(ext === 'png' ? 'image/png' : 'image/jpeg').setName('_' + plan.session + ' Task 1 chart.' + ext);
       data.task1ImageId = assetsFolder_(plan.folder).createFile(img).getId();
+    } else if (table && sent[1]) {
+      plan.summaryParts.push('Writing Task 1: số liệu lấy từ bảng trong đề (' + table.length + ' hàng)');
     } else if (table) {
       // Đề cho AI: bỏ các dòng rời rạc của bảng, thêm bảng theo hàng (rõ cột, rõ số)
       const cellTexts = [].concat.apply([], table).filter(String);
@@ -4969,13 +5286,13 @@ function planWriting_(plan, files) {
     plan.components.push('Writing Task 2');
   }
   // Bài luyện từng phần: cột "Phần Writing" (trang Giao bài) hoặc dòng "Phần cần viết: …" ngay dưới đề trong file Word
-  const parts = parseWritingParts_(plan.writingPartsText);
+  const parts = want;
   [[1, w.has1, data.task1Prompt], [2, w.has2, data.task2Prompt]].forEach(([n, has, prompt]) => {
     if (!has || parts[n]) return;
     const line = String(prompt || '').split('\n').map(x => x.match(/^(?:phần cần viết|chỉ viết|part to write|write only)\s*:?\s*(.+)$/i) ||
       x.match(/^write (?:the )?(.+?)\s+only\b/i)).filter(Boolean)[0];
     const id = line ? writingPartId_(n, line[1]) : '';
-    if (id) parts[n] = id;
+    if (id && !WRITING_PARTS[n][id].sentences) parts[n] = id; // "viết câu" chỉ chọn ở trang Giao bài
   });
   Object.keys(parts).forEach(n => {
     if (!(Number(n) === 1 ? w.has1 : w.has2)) { delete parts[n]; return; }
@@ -4983,8 +5300,18 @@ function planWriting_(plan, files) {
   });
   if (Object.keys(parts).length) {
     data.parts = parts;
-    plan.summaryParts.push('Writing luyện từng phần: ' + Object.keys(parts).map(n => 'Task ' + n + ' – ' + WRITING_PARTS[n][parts[n]].label +
-      ' (khoảng ' + WRITING_PARTS[n][parts[n]].words.join('–') + ' từ)').join('; ') + ' — AI nhận xét theo tiêu chí của phần, không cho band, không gửi lên web chấm Writing');
+    const ids = Object.keys(parts), isSent = n => !!WRITING_PARTS[n][parts[n]].sentences;
+    const normal = ids.filter(n => !isSent(n));
+    if (normal.length) {
+      plan.summaryParts.push('Writing luyện từng phần: ' + normal.map(n => 'Task ' + n + ' – ' + partNote_(n, parts[n])).join('; ') +
+        ' — AI nhận xét theo tiêu chí của phần, không cho band, không gửi lên web chấm Writing');
+    }
+    ids.filter(isSent).forEach(n => {
+      data.sentences = data.sentences || {};
+      data.sentences[n] = { items: sent[n].items, keys: sent[n].keys };
+      plan.summaryParts.push('Writing Task ' + n + ' – ' + WRITING_PARTS[n][parts[n]].label + ': ' + sent[n].items.length + ' câu, chấm 1 điểm/câu theo 5 phần × 0,2, không cho band. Các yêu cầu đọc được: ' +
+        sent[n].items.map(x => x.label + ' ' + (x.prompt || '(chỉ có số)').slice(0, 70)).join(' | '));
+    });
   }
   plan.writing = data;
   plan.writingTypes = types.join('; ');
@@ -4997,17 +5324,25 @@ function planWriting_(plan, files) {
 
 /** Trong các file Word có chữ Writing: file đề (có dòng "TASK n – Answer"), ưu tiên file có đề bài và không phải bài
  *  mẫu / chữa bài / hướng dẫn. null nếu không file nào có dòng viết bài. */
-function pickWritingDoc_(docs) {
+function pickWritingDoc_(docs, sentWant) {
   const NOT_PAPER = /chữa|chua bai|mẫu|\bmau\b|sample|model|hướng dẫn|huong dan|guide|key|tham khảo/i;
   const found = [];
   docs.forEach((item, i) => {
     let doc;
     try { doc = readDocx_(item.file); } catch (e) { return; }
     const w = parseWriting_(doc.paras);
-    if (!w.hasMarkers) return;
-    const score = (NOT_PAPER.test(String(item.name).normalize('NFC')) ? 0 : 4) +
+    const sent = {};
+    (sentWant || []).forEach(n => {
+      const x = sentenceTask_(docLines_(doc), Number(n));
+      if (x && !(x.whole && sent[3 - n])) sent[n] = x;
+    });
+    if (!w.hasMarkers && !Object.keys(sent).length) return;
+    // Đề viết câu không cần dòng "TASK n – Answer": phần đọc được theo yêu cầu đánh số
+    if (!w.hasMarkers) { w.has1 = !!sent[1]; w.has2 = !!sent[2]; }
+    Object.keys(sent).forEach(n => { w['has' + n] = true; w['task' + n + 'Prompt'] = sent[n].text; });
+    const score = (Object.keys(sent).length ? 3 : 0) + (NOT_PAPER.test(String(item.name).normalize('NFC')) ? 0 : 4) +
       ((w.has1 && w.task1Prompt.length >= 10) || (w.has2 && w.task2Prompt.length >= 10) ? 2 : 0) - i / 100;
-    found.push({ item, doc, w, score });
+    found.push({ item, doc, w, score, sent });
   });
   found.sort((a, b) => b.score - a.score);
   return found[0] || null;
@@ -5154,16 +5489,18 @@ function assignDescription_(plan) {
       lines.push('- Bấm vào Google Form "' + plan.session + ' ' + item.name + ' – ' + plan.className + '" (đính kèm bên dưới), điền đáp án, kéo xuống cuối Form bấm "Gửi" (Submit).');
       lines.push('- Làm Form bằng đúng tài khoản Google em dùng để vào Classroom, nếu không thầy/cô sẽ không thấy bài của em.');
     } else if (k === 'W') {
-      const marks = plan.components.filter(c => /^Writing/.test(c)).map(c => '"TASK ' + c.slice(-1) + ' – Answer"').join(' và ');
+      const wp = (plan.writing && plan.writing.parts) || {};
+      const sentT = Object.keys(wp).filter(t => WRITING_PARTS[t][wp[t]].sentences);
+      const marks = plan.components.filter(c => /^Writing/.test(c) && sentT.indexOf(c.slice(-1)) < 0).map(c => '"TASK ' + c.slice(-1) + ' – Answer"').join(' và ');
       lines.push(n + '. WRITING (viết thẳng vào file có tên của em, không tạo file mới)');
       lines.push('- Bước 1: Ở khung "Bài tập của bạn" (Your work) bên phải (trên điện thoại: kéo xuống dưới), bấm vào file "' + plan.writingFile + '" có tên của em.');
       lines.push('- Bước 2: Bấm nút "Mở bằng Google Tài liệu" (Open with Google Docs) ở phía trên file.');
       lines.push('- Bước 3: Nhìn cạnh tên file: có chữ .DOCX màu xanh là em đang mở đúng file. Không thấy chữ .DOCX thì đóng tab, mở lại từ Classroom.');
-      lines.push('- Bước 4: Viết bài NGAY DƯỚI dòng ' + marks + '. KHÔNG xoá các dòng tiêu đề này.');
+      if (sentT.length) lines.push('- Bước 4: Task ' + sentT.join(' và ') + ' là bài VIẾT CÂU: với mỗi yêu cầu đánh số (1, 2, 3…), em viết MỘT câu hoàn chỉnh NGAY DƯỚI yêu cầu đó. Không cần viết cả đoạn hay cả bài. KHÔNG xoá đề và các số thứ tự.');
+      if (marks) lines.push('- ' + (sentT.length ? 'Phần còn lại' : 'Bước 4') + ': Viết bài NGAY DƯỚI dòng ' + marks + '. KHÔNG xoá các dòng tiêu đề này.');
       lines.push('- Bước 5: Google tự lưu bài (thấy chữ "Đã lưu vào Drive"). Không cần tải file về, không cần đính kèm lại. Đóng tab và quay lại Classroom.');
       lines.push('- Không chụp ảnh bài, không nộp file khác.');
-      const wp = (plan.writing && plan.writing.parts) || {};
-      Object.keys(wp).forEach(t => lines.push('- Task ' + t + ': em CHỈ CẦN VIẾT phần ' + WRITING_PARTS[t][wp[t]].label.toUpperCase() +
+      Object.keys(wp).filter(t => sentT.indexOf(t) < 0).forEach(t => lines.push('- Task ' + t + ': em CHỈ CẦN VIẾT phần ' + WRITING_PARTS[t][wp[t]].label.toUpperCase() +
         ' (khoảng ' + WRITING_PARTS[t][wp[t]].words.join('–') + ' từ), không cần viết cả bài.'));
     } else {
       lines.push(n + '. SPEAKING');
@@ -5287,7 +5624,8 @@ function readDocx_(fileOrId) {
         return rows;
       });
     } catch (e) { /* không có bảng */ }
-    return { paras, media, tables };
+    const lines = body.getParagraphs().map(p => ({ t: String(p.getText()).replace(/[  ]+/g, ' ').trim(), list: String(p.getType()) === 'LIST_ITEM' }));
+    return { paras, media, tables, lines };
   }
   const blob = f.getBlob();
   let entries;
@@ -5300,6 +5638,7 @@ function readDocx_(fileOrId) {
     paras: docxXmlToParagraphs_(xml),
     media: entries.filter(b => /\.(png|jpe?g)$/i.test(b.getName()) && !/thumbnail/i.test(b.getName())),
     tables: docxXmlToTables_(xml),
+    lines: docxXmlToLines_(xml),
   };
 }
 
@@ -5350,15 +5689,24 @@ function readDocxParas_(f) {
   return paras;
 }
 
-/** XML của Word -> danh sách đoạn văn (giữ dấu tab, xuống dòng). */
-function docxXmlToParagraphs_(xml) {
-  const body = String(xml).replace(/^[\s\S]*?<w:body>/, '');
-  return body.split(/<\/w:p>/).map(p => p
+/** Chữ của 1 đoạn văn trong XML Word (giữ dấu tab, xuống dòng). */
+function docxParaText_(p) {
+  return p
     .replace(/<w:tab\/>/g, '\u0001\t\u0002').replace(/<w:br[^>]*\/>/g, '\u0001\n\u0002')
     .replace(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g, '\u0001$1\u0002')
     .replace(/[^\u0001\u0002]*?(?:\u0001([^\u0002]*)\u0002|$)/g, '$1')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
-    .replace(/[  ]+/g, ' ').trim()).filter(String);
+    .replace(/[  ]+/g, ' ').trim();
+}
+/** XML của Word -> danh sách đoạn văn (bỏ đoạn trống). */
+function docxXmlToParagraphs_(xml) {
+  const body = String(xml).replace(/^[\s\S]*?<w:body>/, '');
+  return body.split(/<\/w:p>/).map(docxParaText_).filter(String);
+}
+/** Như trên nhưng giữ đoạn trống và đánh dấu đoạn thuộc danh sách tự đánh số của Word (số không nằm trong chữ). */
+function docxXmlToLines_(xml) {
+  const body = String(xml).replace(/^[\s\S]*?<w:body>/, '').replace(/<w:p(?:\s[^>]*)?\/>/g, '</w:p>');
+  return body.split(/<\/w:p>/).slice(0, -1).map(p => ({ t: docxParaText_(p), list: /<w:numPr[\s>/]/.test(p) && !/<w:numId w:val="0"/.test(p) }));
 }
 
 // ---- Phân tích đề Reading / Listening ------------------------------------------
@@ -8565,7 +8913,7 @@ function portalRegrade_(p) {
 
 // ---- Giao bài ----
 function portalAssignOptions_() {
-  const partList = n => Object.keys(WRITING_PARTS[n]).map(id => ({ id, label: WRITING_PARTS[n][id].label, words: WRITING_PARTS[n][id].words.join('–') }));
+  const partList = n => Object.keys(WRITING_PARTS[n]).map(id => ({ id, label: WRITING_PARTS[n][id].label, words: WRITING_PARTS[n][id].words.join('–'), sentence: !!WRITING_PARTS[n][id].sentences }));
   return {
     classes: pCourses_().map(c => ({ id: c.id, name: c.name })), types: Object.keys(ASSIGN_TYPES), timeZone: Session.getScriptTimeZone(),
     writingParts: { 1: partList(1), 2: partList(2) },

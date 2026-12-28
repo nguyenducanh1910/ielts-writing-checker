@@ -1898,6 +1898,226 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.writingPartOf_(cw, 'Writing Task 1')).toBeNull();
   });
 
+  describe('sentence practice ("Viết câu")', () => {
+    const para = (t: string, list = false) =>
+      `<w:p>${list ? '<w:pPr><w:numPr/></w:pPr>' : ''}<w:r><w:t>${t}</w:t></w:r></w:p>`;
+    const dots = '…'.repeat(40);
+    const SHEET = [
+      'Họ và tên:',
+      'WRITING TASK 1',
+      'PART 1. Describing trends',
+      'Write ONE COMPLETE SENTENCE for each period.',
+      'Example: 2018–2023 → The number of visitors increased.',
+      '1. From 2018 to 2019',
+      dots,
+      '2. From 2019 to 2020',
+      dots,
+      'PART 2. Making comparisons',
+      '1. Bus – Train',
+      dots,
+      '2. Car – Bus',
+      dots,
+    ];
+    const lines = (a: string[]) => a.map((t) => ({ t, list: false }));
+    const fill = (answers: Record<number, string>) => SHEET.map((l, i) => answers[i] ?? l);
+
+    it('is chosen by id or by name', () => {
+      const gs = load();
+      expect(gs.parseWritingParts_('Task 1: sent_trend; Task 2: sent_join')).toEqual({
+        1: 'sent_trend',
+        2: 'sent_join',
+      });
+      expect(gs.writingPartId_(1, 'Viết câu so sánh')).toBe('sent_compare');
+      expect(gs.writingPartId_(1, 'Viết câu')).toBe('sent_mixed');
+      expect(gs.writingPartId_(1, 'Viết câu – xu hướng + so sánh')).toBe('sent_mixed');
+    });
+
+    it('finds the numbered items, not the example or the part headings', () => {
+      const gs = load();
+      const t = gs.sentenceTask_(lines(SHEET), 1);
+      expect(t.items.map((x: any) => [x.label, x.prompt])).toEqual(
+        [
+          ['Câu 1', 'From 2018 to 2019'],
+          ['Câu 2', 'From 2019 to 2020'],
+          ['2.1', 'Bus – Train'],
+          ['2.2', 'Car – Bus'],
+        ].map(([l, p]) => [l.replace('Câu ', '1.'), p]),
+      );
+      expect(gs.sentenceTask_(lines(SHEET), 2)).toBeNull();
+    });
+
+    it('reads Word automatic numbering and fill-in sentences', () => {
+      const gs = load();
+      const xml =
+        '<w:body>' +
+        para('Combine the sentences') +
+        para('They are busy. They have less time.', true) +
+        '<w:p/>' +
+        para('Trust is important, but ______.', true) +
+        '<w:p/></w:body>';
+      const ls = gs.docxXmlToLines_(xml);
+      const t = gs.sentenceTask_(gs.docLines_({ lines: ls }), 2);
+      expect(t.items).toHaveLength(1); // a sheet with dotted blanks keeps the dotted items
+      expect(t.items[0].prompt).toBe('Trust is important, but ____');
+      const plain = gs.sentenceTask_(
+        gs.docLines_({ lines: ls.slice(0, 3).concat(ls.slice(1, 3)) }),
+        2,
+      );
+      expect(plain.items.map((x: any) => x.num)).toEqual([1, 2]);
+      const a = gs.sentenceAnswers_(
+        t,
+        [...lines(['Combine the sentences', 'They are busy. They have less time.'])].concat(
+          lines(['Trust is important, but it takes time to build.']),
+        ),
+        2,
+      );
+      expect(a.answers).toEqual(['Trust is important, but it takes time to build.']);
+    });
+
+    it('separates the student sentences from the sheet', () => {
+      const gs = load();
+      const t = gs.sentenceTask_(lines(SHEET), 1);
+      const blank = gs.sentenceAnswers_(t, lines(SHEET), 1);
+      expect(blank.isTemplate).toBe(true);
+      expect(blank.text).toBe('');
+      const a = gs.sentenceAnswers_(
+        t,
+        lines(
+          fill({
+            0: 'Họ và tên: Nam',
+            6: '→ Visitors increased sharply from 40 to 55 thousand.',
+            7: '2. From 2019 to 2020: The number fell slightly.',
+            8: '',
+            11: `${dots} The number of bus users was higher.`,
+          }),
+        ),
+        1,
+      );
+      expect(a.answers).toEqual([
+        'Visitors increased sharply from 40 to 55 thousand.',
+        'The number fell slightly.',
+        'The number of bus users was higher.',
+        '',
+      ]);
+      expect(a.extra).toBe('');
+      // another file, not the sheet
+      expect(gs.sentenceAnswers_(t, lines(['Visitors increased.']), 1).isTemplate).toBe(false);
+    });
+
+    it('adds up 0.2 per part, gives blanks 0 and no band', () => {
+      const gs = load();
+      const S = gs.__.S;
+      const C = gs.__.C;
+      const t = gs.sentenceTask_(lines(SHEET), 1);
+      const cw = new Array(40).fill('');
+      cw[C['Dữ liệu bài (JSON)']] = JSON.stringify({
+        components: ['Writing Task 1'],
+        writing: {
+          task1Prompt: t.text,
+          parts: { 1: 'sent_mixed' },
+          sentences: { 1: { items: t.items, keys: t.keys } },
+        },
+      });
+      const done = fill({
+        6: 'Visitor increase from 40 to 55.',
+        8: 'It fell in 2020.',
+        11: 'Bus was higher.',
+      });
+      gs.DriveApp = { getFileById: () => ({ getMimeType: () => 'gdoc', getName: () => 'W' }) };
+      gs.MimeType = { GOOGLE_DOCS: 'gdoc' };
+      gs.readDocx_ = () => ({ lines: lines(done) });
+      gs.getTaskParts_ = () => ({ parts: [{ text: 'sheet' }] });
+      let doc: any = null;
+      gs.writeSentenceDoc_ = (_r: any, _p: any, res: any) => ((doc = res), 'doc');
+      const all = [true, true, true, true, true];
+      const answer = {
+        sentences: [
+          {
+            i: 1,
+            kind: 'trend',
+            answer: 'x',
+            parts: [false, false, true, true, false],
+            notes: ['a', 'b', '', '', 'c'],
+          },
+          { i: 2, kind: 'trend', answer: 'x', parts: all },
+          { i: 3, kind: 'compare', answer: 'x', parts: [true, true, true, false, true] },
+          { i: 4, kind: 'compare', answer: '', parts: all, sample: 'S' },
+        ],
+        summary: 'Khá tốt.',
+      };
+      let prompt = '';
+      gs.callGemini_ = (parts: any[]) => ((prompt = parts.map((p) => p.text).join('\n')), answer);
+      const r = new Array(40).fill('');
+      r[S['File IDs']] = 'f1';
+      const res = gs.gradeAI_(r, cw, 'Writing Task 1', { lang: 'Tiếng Việt' }, {});
+      expect(prompt).toContain('STUDENT: It fell in 2020.');
+      expect(prompt).toContain('never give an IELTS band');
+      expect(res.score).toBe('2.2/4 điểm');
+      expect(res.band).toBe('');
+      expect(res.summary).toContain('chưa viết: 2.2');
+      expect(res.status).toBe('Đã chấm (AI) — chờ duyệt');
+      expect(doc.rows[3].ok).toEqual([false, false, false, false, false]);
+      // an incomplete AI answer is tried again, never scored
+      gs.callGemini_ = () => ({ sentences: answer.sentences.slice(0, 2) });
+      expect(() => gs.gradeAI_(r, cw, 'Writing Task 1', { lang: 'Tiếng Việt' }, {})).toThrow(
+        /chưa chấm đủ/,
+      );
+      // untouched sheet: reported as missing, no AI call
+      gs.readDocx_ = () => ({ lines: lines(SHEET) });
+      expect(gs.gradeAI_(r, cw, 'Writing Task 1', { lang: 'Tiếng Việt' }, {}).resubmit).toBe(
+        'missingTask',
+      );
+    });
+
+    it('plans the assignment without a "TASK 1 – Answer" line', () => {
+      const gs = load({ MimeType: { GOOGLE_DOCS: 'gdoc' } });
+      const chart = (name: string) => {
+        const b: any = { getBytes: () => new Array(7000), getName: () => name };
+        b.setContentType = () => b;
+        b.setName = () => b;
+        return b;
+      };
+      gs.readDocx_ = () => ({
+        paras: SHEET,
+        lines: lines(SHEET),
+        media: [chart('image1.png'), chart('image2.png')],
+        tables: [],
+      });
+      let n = 0;
+      gs.assetsFolder_ = () => ({ createFile: () => ({ getId: () => `img-${++n}` }) });
+      const make = (text: string) => ({
+        session: 'L7',
+        folder: {},
+        attach: [],
+        warnings: [],
+        summaryParts: [],
+        components: [],
+        writingPartsText: text,
+      });
+      const file = [
+        {
+          skill: 'W',
+          teacher: false,
+          mime: 'gdoc',
+          file: { getId: () => 'd1' },
+          name: 'Writing.docx',
+        },
+      ];
+      const plan: any = make('Task 1: sent_mixed');
+      gs.planWriting_(plan, file);
+      expect(plan.components).toEqual(['Writing Task 1']);
+      expect(plan.warnings).toEqual([]);
+      expect(plan.writing.sentences[1].items).toHaveLength(4);
+      expect([plan.writing.task1ImageId, ...plan.writing.task1Images].sort()).toEqual([
+        'img-1',
+        'img-2',
+      ]);
+      expect(plan.summaryParts.join('\n')).toContain('4 câu, chấm 1 điểm/câu');
+      expect(() => gs.planWriting_(make(''), file)).toThrow(/TASK 1 – Answer/);
+      expect(() => gs.planWriting_(make('Task 2: sent_join'), file)).toThrow(/đánh số/);
+    });
+  });
+
   it('reads each sheet once per run until something writes to it', () => {
     let reads = 0;
     const sheet = {

@@ -514,3 +514,18 @@ Trang Học sinh → bấm tên một em: trên cùng có **Lịch sử làm bà
 
 Sheet *Cấu hình*: "Gộp tài khoản HS" ghi `email phụ = email chính` (nhiều cặp cách nhau bằng dấu `;`), "Ẩn tài khoản thử" ghi các
 email không muốn hiện. Chỉ đổi cách hiện ở trang Học sinh; sheet Nộp bài, email và file phạt không đổi.
+
+## 42. Bài Writing "Viết câu" cho lớp 3.5–4.5 (2026-12-28.4)
+
+Trang Giao bài → chọn loại bài có Writing → khung **"Writing: luyện từng phần hoặc viết câu"**:
+
+- Task 1: *Viết câu – mô tả xu hướng* / *so sánh số liệu* / *xu hướng + so sánh*. Task 2: *Viết câu – câu ghép, câu phức*.
+- **File đề (Word):** có dòng "WRITING TASK 1" (hoặc 2), biểu đồ dạng ảnh hoặc bảng, các yêu cầu đánh số 1. 2. 3.… và dòng chấm
+  "………" (hoặc dòng trống) dưới mỗi yêu cầu. Không cần dòng "TASK 1 – Answer". Câu ví dụ bắt đầu bằng "Example" hoặc "Ví dụ".
+  Chia "PART 1", "PART 2" thì mỗi phần đánh số lại từ 1 được.
+- Bấm **Kiểm tra trước**: hệ thống liệt kê các yêu cầu đọc được, thầy xem có đủ câu không rồi mới giao.
+- Học sinh viết mỗi câu ngay dưới yêu cầu, trong file có tên mình.
+- **Chấm:** 1 điểm/câu, 5 phần × 0,2. Xu hướng: Chủ ngữ, Động từ, Giới từ và mạo từ, Số liệu, Thời gian. So sánh: Chủ ngữ 1,
+  be, Trạng từ + so sánh, than + Chủ ngữ 2, Thời gian. Câu ghép/phức: Mệnh đề 1, Từ nối, Mệnh đề 2, Dấu câu, Ngữ pháp và chính tả.
+  Câu trống 0 điểm. AI xét từng phần đúng/sai, hệ thống tự cộng điểm (VD "8.4/10 điểm"), không cho band.
+- File nhận xét: bảng điểm từng câu, rồi với mỗi câu có câu em viết, lỗi, câu sửa và câu mẫu. Bài vào "Chờ duyệt" như bài luyện từng phần.

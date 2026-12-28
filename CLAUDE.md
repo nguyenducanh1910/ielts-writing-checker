@@ -124,6 +124,10 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   `2026-12-28.3`: bản .2 đổi định dạng trước khi đọc nên ô ngày thành chữ "07/08/2026"; đọc trước, nhận cả dạng chữ
   (`scoreFromDate_`). HS có 2 tài khoản: Cấu hình "Gộp tài khoản HS" / "Ẩn tài khoản thử" (`accountAliases_`,
   `mergeAccountRows_`), chỉ áp dụng trang Học sinh của thầy; email để trong sheet, KHÔNG ghi vào mã (repo có thể công khai).
+- **28/12 (`2026-12-28.4`, thầy duyệt):** Writing "Viết câu" cho lớp 3.5–4.5: `WRITING_PARTS` có `sent_trend`/`sent_compare`/`sent_mixed`
+  (Task 1), `sent_join` (Task 2), cờ `sentences`; đề đánh số, HS viết dưới từng yêu cầu (không cần dòng "TASK n – Answer"):
+  `sentenceTask_` đọc yêu cầu từ `readDocx_().lines` (giữ đoạn trống + danh sách tự đánh số), lưu `writing.sentences[n]` = {items, keys};
+  `sentenceAnswers_` so file HS với đề; `gradeSentences_`: AI trả 5 đúng/sai mỗi câu, mã cộng 0,2/phần, thiếu câu → `AiEmptyError`.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

@@ -178,6 +178,8 @@ export interface WritingPartOption {
   label: string;
   /** Suitable length, e.g. "35–75". */
   words: string;
+  /** 28/12: sentence practice (one sentence per numbered item). */
+  sentence?: boolean;
 }
 
 export interface AssignOptions {

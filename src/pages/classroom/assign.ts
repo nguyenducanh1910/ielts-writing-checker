@@ -144,7 +144,7 @@ export function assignPage(): Node {
             `writingPart${n}`,
             (opt.writingParts?.[n] ?? []).map((x) => ({
               value: x.id,
-              label: `${x.label} (${x.words} từ)`,
+              label: x.sentence ? x.label : `${x.label} (${x.words} từ)`,
             })),
             '',
             'Cả bài',
@@ -154,12 +154,17 @@ export function assignPage(): Node {
         const partsBox = h(
           'fieldset',
           { class: 'cl-parts', hidden: true },
-          h('legend', null, 'Writing: luyện từng phần (không bắt buộc)'),
+          h('legend', null, 'Writing: luyện từng phần hoặc viết câu (không bắt buộc)'),
           h(
             'div',
             { class: 'grid-2' },
             field({ label: 'Task 1', control: part1 }),
             field({ label: 'Task 2', control: part2 }),
+          ),
+          h(
+            'p',
+            { class: 'hint' },
+            '"Viết câu": trong file đề, đánh số từng yêu cầu (1. 2. 3.…) và để dòng trống bên dưới; học sinh viết một câu ngay dưới mỗi yêu cầu. Chấm 1 điểm mỗi câu, gồm 5 phần, mỗi phần 0,2. Bấm "Kiểm tra trước" để xem hệ thống đọc được những câu nào.',
           ),
           h(
             'p',
