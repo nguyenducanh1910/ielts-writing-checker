@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-28.2';
+const CLASSROOM_VERSION = '2026-12-28.3';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -163,6 +163,8 @@ const CONFIG_DEFAULTS = [
   ['Sheet forecast Speaking (ID)', FORECAST_SHEET_DEFAULT, 'Sheet "Đề Speaking – Forecast (luyennoi)": câu hỏi cho phòng luyện nói'],
   ['Luyện thêm: phòng luyện nói', false, 'Hiện mục "Luyện nói (AI chấm ngay)" ở trang Luyện thêm của HS. Tắt từ 26/12 vì tháng 12 gần như không có HS dùng (bật lại bất cứ lúc nào)'],
   ['Luyện thêm: chép chính tả', false, 'Hiện mục "Chép chính tả Listening" ở trang Luyện thêm của HS. Tắt từ 26/12 vì chưa có HS dùng'],
+  ['Gộp tài khoản HS', '', 'HS có 2 tài khoản Classroom: ghi "email phụ = email chính", nhiều cặp cách nhau bằng dấu ;. Trang Học sinh hiện chung 1 người (sheet Nộp bài không đổi)'],
+  ['Ẩn tài khoản thử', '', 'Email không hiện ở trang Học sinh (tài khoản thử của thầy), cách nhau bằng dấu ;'],
   ['Hội đồng chấm Speaking', true, 'Sau khi Gemini chấm: Groq Whisper đo độ trôi chảy + 1 AI chữ chấm FC/LR/GRA; lệch > 0,5 band thì lấy mức giữa; lệch từ 1,5 band mới đánh dấu "thầy nên xem" (cần khoá Groq)'],
 ];
 
@@ -1008,6 +1010,8 @@ function getConfig_() {
     weeklyReview: bool('Gửi email ôn tập cuối tuần', true),
     council: bool('Hội đồng chấm Speaking', true),
     weeklyPractice: bool('Giao bài Luyện thêm hằng tuần', true),
+    mergeAccounts: String(m['Gộp tài khoản HS'] || ''),
+    hideAccounts: String(m['Ẩn tài khoản thử'] || ''),
     practiceSpeak: bool('Luyện thêm: phòng luyện nói', false),
     practiceDictation: bool('Luyện thêm: chép chính tả', false),
     forecastSheet: String(m['Sheet forecast Speaking (ID)'] || FORECAST_SHEET_DEFAULT).trim(),
@@ -7894,21 +7898,28 @@ function cellSame_(a, b) {
 let TABLE_MEMO_ = null;
 /** Google Sheet tự hiểu điểm "7/8" thành ngày 07/08 (mọi bài có tổng ≤ 12 câu): đổi lại thành điểm "đúng/tổng". */
 function fixScoreDate_(r) {
-  const v = r[S['Điểm']];
-  if (v instanceof Date) r[S['Điểm']] = v.getDate() + '/' + (v.getMonth() + 1);
+  r[S['Điểm']] = scoreFromDate_(r[S['Điểm']]);
   return r;
+}
+/** Ô ngày, hoặc chữ "07/08/2026" (ô ngày đã bị đổi sang định dạng chữ) → "7/8"; giá trị khác giữ nguyên. */
+function scoreFromDate_(v) {
+  if (v instanceof Date) return v.getDate() + '/' + (v.getMonth() + 1);
+  const m = typeof v === 'string' && v.match(/^(\d{1,2})\/(\d{1,2})\/20\d\d$/);
+  return m ? Number(m[1]) + '/' + Number(m[2]) : v;
 }
 /** Đặt cột Điểm là chữ và ghi lại các ô đã thành ngày (1 lần mỗi bản mới). */
 function healScoreColumn_() {
   const sh = sheet_(SH.SUB);
   const last = sh.getLastRow();
   const col = S['Điểm'] + 1;
+  // Đọc TRƯỚC khi đổi định dạng: đổi sang chữ rồi mới đọc thì ô ngày thành chữ "07/08/2026" (lỗi bản 2026-12-28.2)
+  const vals = last < 2 ? [] : sh.getRange(2, col, last - 1, 1).getValues();
   sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
-  if (last < 2) return 0;
   let n = 0;
-  sh.getRange(2, col, last - 1, 1).getValues().forEach((v, i) => {
-    if (!(v[0] instanceof Date)) return;
-    sh.getRange(i + 2, col).setValue(v[0].getDate() + '/' + (v[0].getMonth() + 1));
+  vals.forEach((v, i) => {
+    const fixed = scoreFromDate_(v[0]);
+    if (fixed === v[0]) return;
+    sh.getRange(i + 2, col).setValue(fixed);
     n++;
   });
   return n;
@@ -8930,6 +8941,54 @@ function parseWrongList_(summary) {
   return out;
 }
 
+/** Cấu hình "Gộp tài khoản HS" / "Ẩn tài khoản thử": { main: { emailPhụ: emailChính }, hide: { email: true } }. */
+function accountAliases_() {
+  const cfg = getConfig_();
+  const main = {}, hide = {};
+  String(cfg.mergeAccounts || '').split(/[;\n]+/).forEach(x => {
+    const p = x.split('=').map(v => v.trim().toLowerCase());
+    if (p.length === 2 && /@/.test(p[0]) && /@/.test(p[1]) && p[0] !== p[1]) main[p[0]] = p[1];
+  });
+  String(cfg.hideAccounts || '').split(/[;,\s]+/).forEach(x => { if (/@/.test(x)) hide[x.toLowerCase()] = true; });
+  return { main, hide };
+}
+/**
+ * Gộp dòng của tài khoản phụ vào tài khoản chính (bản sao, không sửa dòng gốc của sheet). Cùng bài + kỹ năng ở cả 2
+ * tài khoản: bỏ dòng "không nộp" nếu tài khoản kia đã làm; cả 2 đều không nộp thì giữ 1; cả 2 đều nộp thì giữ cả 2.
+ */
+function mergeAccountRows_(rows, main) {
+  if (!Object.keys(main).length) return rows;
+  const mail = r => String(r[S['Email']] || '').trim().toLowerCase();
+  const isMain = {}, name = {};
+  Object.keys(main).forEach(e => { isMain[main[e]] = true; });
+  rows.forEach(r => { const e = mail(r); if (isMain[e] && !name[e]) name[e] = r[S['Học sinh']]; });
+  const done = r => [STATUS.ON_TIME, STATUS.LATE, STATUS.RETURNED].indexOf(pStr_(r[S['Trạng thái']])) >= 0 || pStr_(r[S['Điểm']]) !== '' || pStr_(r[S['Band']]) !== '';
+  const key = (r, e) => [e, r[S['CourseWork ID']], r[S['Kỹ năng']]].join('|');
+  const has = {}, kept = {};
+  rows.forEach(r => {
+    const e = main[mail(r)] || mail(r);
+    if (!isMain[e]) return;
+    const k = key(r, e);
+    if (done(r)) has[k] = 'done';
+    else if (!has[k] && !main[mail(r)]) has[k] = 'main'; // chưa làm: ưu tiên giữ dòng của tài khoản chính
+  });
+  return rows.filter(r => {
+    const e = main[mail(r)] || mail(r);
+    if (!isMain[e] || done(r)) return true;
+    const k = key(r, e);
+    if (has[k] === 'done' || (has[k] === 'main' && main[mail(r)]) || kept[k]) return false;
+    kept[k] = true;
+    return true;
+  }).map(r => {
+    const e = main[mail(r)];
+    if (!e) return r;
+    const c = r.slice();
+    c[S['Email']] = e;
+    if (name[e]) c[S['Học sinh']] = name[e];
+    return c;
+  });
+}
+
 /** Tên hiển thị gọn: bỏ số thứ tự / ký tự thừa, viết hoa chữ đầu mỗi từ (tên trên Classroom không đổi). */
 function displayStudentName_(name) {
   const t = cleanStudentName_(String(name || '').replace(/[\\/|_*]+/g, ' ')).replace(/[.,;:\-]+$/, '').trim();
@@ -8941,15 +9000,17 @@ function displayStudentName_(name) {
  * hạn; lớp đang theo dõi (sheet Lớp học) trước, lớp cũ (chỉ còn trong lưu trữ) gom riêng; bỏ tài khoản của thầy.
  */
 function portalStudentList_() {
+  const alias = accountAliases_();
   const active = {};
   pCourses_().forEach(c => { active[c.id] = c.name; });
   const skip = {};
   try { skip[Session.getEffectiveUser().getEmail().toLowerCase()] = true; } catch (e) { /* bỏ qua */ }
   try { const r = String(getConfig_().reportEmail || '').trim().toLowerCase(); if (r) skip[r] = true; } catch (e) { /* bỏ qua */ }
+  Object.keys(alias.hide).forEach(e => { skip[e] = true; });
   const now = Date.now();
   const blind = blindHidden_();
   const by = {}, classes = {};
-  subHistory_().forEach(r => {
+  mergeAccountRows_(subHistory_(), alias.main).forEach(r => {
     const e = String(r[S['Email']] || '').trim().toLowerCase();
     if (!e || skip[e]) return;
     const cls = pStr_(r[S['Lớp']]) || '(không rõ lớp)';
@@ -8990,7 +9051,12 @@ function portalStudentList_() {
  */
 function studentProgress_(email, sentOnly) {
   if (!email) throw new PortalError('bad_request', 'Chọn học sinh.');
-  const subs = subHistory_().filter(r => String(r[S['Email']]).trim().toLowerCase() === email);
+  // Trang của thầy: gộp các tài khoản của cùng một HS. Trang HS và email (sentOnly) giữ theo từng tài khoản.
+  const main = sentOnly ? {} : accountAliases_().main;
+  email = main[email] || email;
+  const emails = [email].concat(Object.keys(main).filter(e => main[e] === email));
+  const mine = subHistory_().filter(r => emails.indexOf(String(r[S['Email']]).trim().toLowerCase()) >= 0);
+  const subs = emails.length > 1 ? mergeAccountRows_(mine, main) : mine;
   if (!subs.length) return { matched: false, email };
   const cwById = {};
   readTable_(SH.CW, CW_HEADERS).rows.forEach(w => { cwById[String(w[C['CourseWork ID']])] = w; });
@@ -9036,7 +9102,7 @@ function studentProgress_(email, sentOnly) {
   let history = null, webError = '';
   if (!sentOnly) {
     history = subs.map(r => historyItem_(r, cwById, hidden));
-    const web = webHistory_(email, subs);
+    const web = webHistory_(emails, mine);
     webError = web.error;
     web.items.forEach(x => {
       history.push(x);
@@ -9080,12 +9146,12 @@ function historyItem_(r, cwById, hidden) {
 }
 
 /** Bài Writing chỉ có trên web (bài hẹn giờ, bài thầy tải lên, bản nộp trước): bỏ các bài đã có dòng trên Classroom. */
-function webHistory_(email, subs) {
+function webHistory_(emails, subs) {
   let conn = null;
   try { conn = writingConn_(); } catch (e) { conn = null; }
   if (!conn) return { items: [], error: '' };
   let essays;
-  try { essays = callWritingApi_(conn, 'portal.student.essays', { email }).essays || []; }
+  try { essays = [].concat.apply([], emails.map(email => callWritingApi_(conn, 'portal.student.essays', { email }).essays || [])); }
   catch (e) { return { items: [], error: 'Chưa lấy được bài Writing làm trên web: ' + e.message }; }
   const linked = {};
   subs.forEach(r => { const m = String(r[S['File nhận xét']] || '').match(/score\/([\w-]+)/); if (m) linked[m[1]] = true; });

@@ -852,12 +852,71 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.studentProgress_('an@x.com', true).history ?? null).toBeNull();
   });
 
+  it('shows two accounts of one student as one person and hides test accounts (28/12)', () => {
+    const gs = load({ Session: { getEffectiveUser: () => ({ getEmail: () => 't@x.com' }) } });
+    const S = gs.__.S;
+    const row = (email: string, name: string, cw: string, st: string, band: unknown = '') => {
+      const r: unknown[] = new Array(23).fill('');
+      r[S['Lớp']] = 'K230';
+      r[S['Email']] = email;
+      r[S['Học sinh']] = name;
+      r[S['CourseWork ID']] = cw;
+      r[S['Kỹ năng']] = 'Reading';
+      r[S['Trạng thái']] = st;
+      r[S['Band']] = band;
+      r[S['Submission ID']] = email + cw;
+      return r;
+    };
+    const miss = 'Thiếu (quá hạn)';
+    const rows = [
+      row('old@x.com', 'Nguyễn Ly', 'c1', 'Đã nộp', 7),
+      row('new@x.com', 'Ly Nguyễn', 'c1', miss),
+      row('old@x.com', 'Nguyễn Ly', 'c2', miss),
+      row('new@x.com', 'Ly Nguyễn', 'c2', 'Đã nộp', 6),
+      row('old@x.com', 'Nguyễn Ly', 'c3', miss),
+      row('new@x.com', 'Ly Nguyễn', 'c3', miss),
+      row('old@x.com', 'Nguyễn Ly', 'c4', miss),
+      row('test@x.com', 'Thử', 'c1', miss),
+    ];
+    gs.pCourses_ = () => [];
+    gs.blindHidden_ = () => ({});
+    gs.subHistory_ = () => rows;
+    gs.getConfig_ = () => ({
+      mergeAccounts: 'Old@x.com = new@x.com; ',
+      hideAccounts: 'test@x.com',
+    });
+    const { students, classes } = gs.portalStudentList_();
+    expect(students).toHaveLength(1);
+    expect(classes[0].students).toBe(1);
+    expect(students[0]).toMatchObject({
+      email: 'new@x.com',
+      name: 'Ly Nguyễn',
+      done: 2,
+      total: 4,
+      missing: 2,
+    });
+    expect(rows[0]![S['Email']]).toBe('old@x.com'); // sheet rows are not changed
+    gs.loadKeyInfo_ = () => ({});
+    gs.readTable_ = () => ({ rows: [] });
+    gs.pIso_ = () => '';
+    const asked: string[] = [];
+    gs.writingConn_ = () => ({});
+    gs.callWritingApi_ = (_c: unknown, _a: string, p: any) => (asked.push(p.email), { essays: [] });
+    const p = gs.studentProgress_('old@x.com', false);
+    expect(p).toMatchObject({ email: 'new@x.com', name: 'Ly Nguyễn' });
+    expect(p.history).toHaveLength(4);
+    expect(asked).toEqual(['new@x.com', 'old@x.com']);
+    // The student's own page stays per account.
+    expect(gs.studentProgress_('old@x.com', true).email).toBe('old@x.com');
+  });
+
   it('turns scores Google Sheets stored as dates back into right/total (28/12)', () => {
     const wrote: unknown[] = [];
-    const cells = [['28/40'], [null as unknown], ['']];
+    const cells = [['28/40'], [null as unknown], [''], ['05/10/2026'], ['Đạt · 59 từ']];
     const range = (row: number) => ({
       setNumberFormat: (f: string) => wrote.push(f),
-      getValues: () => cells,
+      // Like Google Sheets: once the column is text, a date cell reads as "07/08/2026".
+      getValues: () => (wrote.push('read'), cells),
       setValue: (v: string) => wrote.push([row, v]),
     });
     const gs = load({});
@@ -865,9 +924,9 @@ describe('class system code (classroom/Code.gs)', () => {
     const r: unknown[] = new Array(23).fill('');
     r[gs.__.S['Điểm']] = cells[1][0];
     expect(gs.fixScoreDate_(r)[gs.__.S['Điểm']]).toBe('7/8');
-    gs.sheet_ = () => ({ getLastRow: () => 4, getMaxRows: () => 100, getRange: range });
-    expect(gs.healScoreColumn_()).toBe(1);
-    expect(wrote).toEqual(['@', [3, '7/8']]);
+    gs.sheet_ = () => ({ getLastRow: () => 6, getMaxRows: () => 100, getRange: range });
+    expect(gs.healScoreColumn_()).toBe(2);
+    expect(wrote).toEqual(['read', '@', [3, '7/8'], [5, '5/10']]);
   });
 
   it('plays Listening audio once on the web, then opens it after the Form is submitted (27/12)', () => {

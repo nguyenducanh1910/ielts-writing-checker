@@ -121,6 +121,9 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   `webError` hiện trên trang; `blindHidden_` giấu band bài chờ chấm mù; giao diện `src/pages/classroom/history.ts`.
   `2026-12-28.2`: điểm "7/8" bị Sheet đổi thành ngày (~50 ô L19–L26): `fixScoreDate_` khi đọc, `healScoreColumn_` ghi lại
   và đặt cột Điểm dạng chữ (chạy 1 lần mỗi bản mới, trong `recheckWritingSkips_`).
+  `2026-12-28.3`: bản .2 đổi định dạng trước khi đọc nên ô ngày thành chữ "07/08/2026"; đọc trước, nhận cả dạng chữ
+  (`scoreFromDate_`). HS có 2 tài khoản: Cấu hình "Gộp tài khoản HS" / "Ẩn tài khoản thử" (`accountAliases_`,
+  `mergeAccountRows_`), chỉ áp dụng trang Học sinh của thầy; email để trong sheet, KHÔNG ghi vào mã (repo có thể công khai).
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

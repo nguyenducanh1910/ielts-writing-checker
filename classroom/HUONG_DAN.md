@@ -509,3 +509,8 @@ Trang Học sinh → bấm tên một em: trên cùng có **Lịch sử làm bà
 - Bài từ trước khi có hệ thống chấm chỉ có thông tin nộp, không có điểm.
 - Bài đang chờ chấm mù không hiện band ở trang này cho đến khi thầy nhập band của mình.
 - Bảng lớp: bài đã có điểm mà HS quên bấm Nộp được tính là đã làm, không tính quá hạn.
+
+## 41. Gộp tài khoản của cùng một học sinh (2026-12-28.3)
+
+Sheet *Cấu hình*: "Gộp tài khoản HS" ghi `email phụ = email chính` (nhiều cặp cách nhau bằng dấu `;`), "Ẩn tài khoản thử" ghi các
+email không muốn hiện. Chỉ đổi cách hiện ở trang Học sinh; sheet Nộp bài, email và file phạt không đổi.
