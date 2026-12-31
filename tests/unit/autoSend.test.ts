@@ -125,6 +125,14 @@ function addAiDraft(app: ReturnType<typeof createTestApp>, essayId: string, body
           note: '',
         },
       ],
+      upgrades: [
+        {
+          excerpt: body.split(/\s+/).slice(4, 7).join(' '),
+          improved: 'better words',
+          note: 'Tốt hơn',
+        },
+      ],
+      upgradedBand: 6.5,
       overall: 6,
     }),
     created_at: ctx.nowIso,
@@ -150,6 +158,10 @@ describe('results sent automatically after 24 hours', () => {
     expect(
       [score.criterion_1, score.criterion_2, score.criterion_3, score.criterion_4].map(Number),
     ).toEqual([6, 6.5, 6, 5.5]);
+    // The upgraded essay goes out with the result (it was dropped until 31/12)
+    const up = JSON.parse(score.feedback_json)._upgrade;
+    expect(up.band).toBe(6.5);
+    expect(up.items[0].improved).toBe('better words');
     // The error that is not in the essay is left out; the other one got a category.
     const errs = app.db().find('ErrorLog', (e) => e.essay_id === essay.id);
     expect(errs).toHaveLength(1);

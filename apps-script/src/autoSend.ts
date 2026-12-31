@@ -158,6 +158,8 @@ function sendForm(ctx: Ctx, essay: EssayRow, form: ResultForm, saved: boolean) {
       feedback: form.feedback,
       generalComment: form.generalComment,
       errors: form.errors,
+      // 31/12: was left out, so no auto-sent result (169 since 10/12) had its upgraded essay
+      ...(form.upgrade ? { upgrade: form.upgrade } : {}),
     },
     { auto: !saved, keepRewrite: true },
   );
