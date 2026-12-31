@@ -540,3 +540,10 @@ Mức nghi ngờ, chuỗi nộp đúng hạn và dòng tiến bộ của từng 
 - Sheet "Chép chính tả", "Đề luyện nói" và các dòng Cấu hình cũ ("Sheet forecast Speaking (ID)", "Luyện thêm: …") không còn tác dụng; thầy
   xoá lúc nào cũng được.
 - **Bài nâng cấp Writing:** từ 31/12, kết quả tự gửi và Duyệt nhanh có kèm bài nâng cấp (trước đó bị bỏ sót).
+
+## 44. Chấm mù có nút "Bỏ qua", kết quả R/L chia nhiều lượt (2026-12-31.2)
+
+- **Chấm mù:** không muốn chấm bài nào thì bấm "Bỏ qua" để xem kết quả AI luôn; bài đó không tính vào số đo độ lệch. Band nhập từ 1 đến 9;
+  ba bài đã nhập 0 ngày 27/12 không được tính nữa.
+- **Kết quả Reading/Listening:** phần có học sinh mới nộp được làm trước; phần không đổi chỉ xem lại định kỳ và chia ra nhiều lượt
+  (bài quá hạn hơn 7 ngày xem lại mỗi ngày một lần), để một lượt chạy không sát giới hạn 6 phút của Google.

@@ -132,6 +132,8 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   đề luyện nói (`speakprompts.*`, `spq*`), thẻ Vinh danh (`weeklyHonours_`), nút Đúng/Không đúng ở Mức nghi ngờ (`SuspicionVerdicts`);
   các mô tả cũ của chúng ở "Đã làm gần đây" không còn đúng. Giữ `usage.summary`, thẻ từ vựng, hội đồng Speaking, Luyện thêm (làm lại câu sai).
   Web Writing: `sendForm` (autoSend.ts) quên truyền `upgrade` nên 169 bài tự gửi 10–31/12 không có Bài nâng cấp; đã sửa, bài cũ giữ nguyên.
+  `2026-12-31.2`: chấm mù có "Bỏ qua" (`blind.save` `skip`, `st.done[id]='skip'`), band 0 không tính vào `blindAccuracy_`; `rlAfterDeadline_`
+  xếp phần có thay đổi trước, phần chỉ xem lại sau, giới hạn `RL_STEP_NEW_MS` 150s / `RL_STEP_SAME_MS` 45s mỗi lượt, bài quá hạn > 7 ngày xem lại 24h/lần.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 

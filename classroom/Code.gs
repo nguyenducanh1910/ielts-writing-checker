@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-31.1';
+const CLASSROOM_VERSION = '2026-12-31.2';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -3039,8 +3039,9 @@ function blindHidden_() {
 }
 /** Thầy nhập band chấm mù cho 1 bài: ghi sheet "Chấm mù", mở band AI. */
 function portalBlindSave_(p) {
+  const skip = p.skip === true; // "Bỏ qua": mở kết quả AI, không ghi vào số đo
   const band = Number(p.band);
-  if (!(band >= 0 && band <= 9) || Math.round(band * 2) !== band * 2) throw new PortalError('bad_request', 'Band từ 0 đến 9, bước 0.5.');
+  if (!skip && (!(band >= 1 && band <= 9) || Math.round(band * 2) !== band * 2)) throw new PortalError('bad_request', 'Band từ 1 đến 9, bước 0.5. Không muốn chấm bài này thì bấm "Bỏ qua".');
   const { r } = pFindSub_(p.id);
   const id = String(r[S['Submission ID']]);
   const props = PropertiesService.getScriptProperties();
@@ -3050,6 +3051,11 @@ function portalBlindSave_(p) {
   st.done = st.done || {};
   if (st.done[id]) throw new PortalError('bad_request', 'Thầy đã chấm mù bài này rồi.');
   const ai = r[S['Band']] === '' ? '' : Number(r[S['Band']]);
+  if (skip) {
+    st.done[id] = 'skip';
+    props.setProperty(blindKey_(), JSON.stringify(st));
+    return { ai, band: null, message: 'Đã bỏ qua, không tính vào số đo.' };
+  }
   const sh = initTable_(SH.BLIND, BLIND_HEADERS);
   sh.appendRow([weekKey_(), new Date(), id, r[S['Lớp']], r[S['Học sinh']], r[S['Bài tập']], r[S['Kỹ năng']], band, ai]);
   st.done[id] = true;
@@ -3064,7 +3070,8 @@ function blindAccuracy_() {
   const since = Date.now() - AI_ACC_DAYS_ * 86400e3;
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, BLIND_HEADERS.length).getValues()
     .filter(x => x[BL_['Chấm lúc']] instanceof Date && x[BL_['Chấm lúc']].getTime() >= since &&
-      x[BL_['Band AI']] !== '' && !isNaN(Number(x[BL_['Band AI']])) && !isNaN(Number(x[BL_['Band thầy (chấm mù)']])));
+      x[BL_['Band AI']] !== '' && !isNaN(Number(x[BL_['Band AI']])) &&
+      Number(x[BL_['Band thầy (chấm mù)']]) > 0); // 0 = thầy nhập cho qua (27/12), không phải band thật
   const d = rows.map(x => Number(x[BL_['Band AI']]) - Number(x[BL_['Band thầy (chấm mù)']]));
   const share = f => d.length ? Math.round(d.filter(f).length / d.length * 100) : null;
   const tz = Session.getScriptTimeZone();
@@ -6303,8 +6310,9 @@ function rlAfterDeadline_(opts) {
   const now = Date.now();
   const st = { sent: 0, waitQuota: 0, analyzed: [], notes: [] };
 
+  // Việc cần làm: phần có bài nộp thay đổi làm trước; phần chỉ xem lại định kỳ (không đổi) xếp sau, lâu chưa xem trước
+  const jobs = [];
   for (let ci = 0; ci < cwT.rows.length; ci++) {
-    if (timeUp_()) break;
     const cw = cwT.rows[ci];
     if (cw[C['Chấm tự động']] !== true) continue;
     const due = cw[C['Hạn nộp']];
@@ -6312,40 +6320,53 @@ function rlAfterDeadline_(opts) {
       if (!(due instanceof Date) || now < due.getTime() + cfg.rlDelayH * 3600e3) continue;
       if (now - due.getTime() > cfg.days * 86400e3) continue;
     }
-    const comps = componentsOf_(cw).filter(s => /^Reading|^Listening/.test(s));
-    for (let j = 0; j < comps.length; j++) {
-      const skill = comps[j];
+    componentsOf_(cw).filter(s => /^Reading|^Listening/.test(s)).forEach(skill => {
       const k = /^Listening/.test(skill) ? 'L' : 'R';
       const src = rlSource_(cw, skill);
-      if (!src.keyCode || !keys[src.keyCode]) continue;
-      // Bài giao trước khi có tính năng này: đọc lại Teacher's Book trong thư mục bài (1 lần)
-      if (!(cwData_(cw).info || {})[k]) { backfillTeacherInfo_(cwT, ci, k, src.keyCode); info = null; }
-      if (!info) info = loadKeyInfo_();
-      const ctx = {
-        cw, skill, k, key: keys[src.keyCode], info: info[src.keyCode] || {},
-        scale: (cwData_(cw).scales || {})[k] || [], formUrl: src.formUrl,
-      };
+      if (!src.keyCode || !keys[src.keyCode]) return;
       // Không có gì đổi trong bài nộp của phần này kể từ lần xem trước: khỏi mở lại Form (mỗi lần mở mất vài
       // chục giây; 08/12 bước này mất 150–220s mỗi lượt dù không có gì để gửi). Vẫn xem lại sau RL_RECHECK_MS.
-      const fp = rlFingerprint_(subT, cw, skill);
       const chk = (cwData_(cw).rlCheck || {})[k];
-      if (!opts.analyzeNow && chk && chk.fp === fp && now - chk.at < RL_RECHECK_MS) continue;
-      try {
-        if (cfg.autoSendRL && !opts.analyzeNow) sendRLResults_(subT, ctx, bands, formCache, cfg, st);
-        if ((cfg.itemAnalysis || opts.analyzeNow) && src.formUrl) {
-          const a = analyzeItems_(cwT, ci, ctx, subT, formCache, cfg, !opts.analyzeNow);
-          if (a) st.analyzed.push(a);
-        }
-        if (!timeUp_()) {
-          const d = cwData_(cwT.rows[ci]);
-          d.rlCheck = d.rlCheck || {};
-          d.rlCheck[k] = { fp: rlFingerprint_(subT, cwT.rows[ci], skill), at: Date.now() };
-          saveCwData_(cwT, ci, d);
-        }
-      } catch (e) {
-        log_('Lỗi gửi kết quả/phân tích ' + cw[C['Tiêu đề']] + ' - ' + skill, e.stack || e.message);
-        st.notes.push(cw[C['Tiêu đề']] + ' – ' + skill + ': ' + e.message);
+      const same = !opts.analyzeNow && !!chk && chk.fp === rlFingerprint_(subT, cw, skill);
+      const every = due instanceof Date && now - due.getTime() > RL_OLD_MS ? RL_RECHECK_OLD_MS : RL_RECHECK_MS;
+      if (same && now - chk.at < every) return;
+      jobs.push({ ci, skill, k, src, same, at: same ? chk.at : 0 });
+    });
+  }
+  jobs.sort((a, b) => (a.same ? 1 : 0) - (b.same ? 1 : 0) || a.at - b.at || a.ci - b.ci);
+
+  let left = 0;
+  for (let n = 0; n < jobs.length; n++) {
+    const { ci, skill, k, src, same } = jobs[n];
+    // 31/12: 6 giờ một lần mọi phần cùng tới hạn xem lại nên có lượt mất 240–280s. Chia ra nhiều lượt.
+    if (!opts.analyzeNow && (Date.now() - now > (same ? RL_STEP_SAME_MS : RL_STEP_NEW_MS) || runLeftMs_() < RL_MIN_LEFT_MS)) {
+      left = jobs.slice(n).filter(x => !x.same).length;
+      break;
+    }
+    if (timeUp_()) break;
+    const cw = cwT.rows[ci];
+    // Bài giao trước khi có tính năng này: đọc lại Teacher's Book trong thư mục bài (1 lần)
+    if (!(cwData_(cw).info || {})[k]) { backfillTeacherInfo_(cwT, ci, k, src.keyCode); info = null; }
+    if (!info) info = loadKeyInfo_();
+    const ctx = {
+      cw, skill, k, key: keys[src.keyCode], info: info[src.keyCode] || {},
+      scale: (cwData_(cw).scales || {})[k] || [], formUrl: src.formUrl,
+    };
+    try {
+      if (cfg.autoSendRL && !opts.analyzeNow) sendRLResults_(subT, ctx, bands, formCache, cfg, st);
+      if ((cfg.itemAnalysis || opts.analyzeNow) && src.formUrl) {
+        const a = analyzeItems_(cwT, ci, ctx, subT, formCache, cfg, !opts.analyzeNow);
+        if (a) st.analyzed.push(a);
       }
+      if (!timeUp_()) {
+        const d = cwData_(cwT.rows[ci]);
+        d.rlCheck = d.rlCheck || {};
+        d.rlCheck[k] = { fp: rlFingerprint_(subT, cwT.rows[ci], skill), at: Date.now() };
+        saveCwData_(cwT, ci, d);
+      }
+    } catch (e) {
+      log_('Lỗi gửi kết quả/phân tích ' + cw[C['Tiêu đề']] + ' - ' + skill, e.stack || e.message);
+      st.notes.push(cw[C['Tiêu đề']] + ' – ' + skill + ': ' + e.message);
     }
   }
   const parts = [];
@@ -6353,12 +6374,17 @@ function rlAfterDeadline_(opts) {
   if (st.waitQuota) parts.push(st.waitQuota + ' email chờ ngày mai (hết hạn mức Gmail)');
   if (st.analyzed.length) parts.push('Phân tích câu hỏi: ' + st.analyzed.join('; '));
   if (st.notes.length) parts.push('Lỗi: ' + st.notes.join('; '));
+  if (left) parts.push(left + ' phần R/L có thay đổi để lượt sau');
   if (opts.analyzeNow && !st.analyzed.length) parts.push('Chưa có bài nào để phân tích (cần bài có Form + đáp án và có HS đã làm).');
   return parts.join('\n');
 }
 
 /** Sau bao lâu thì xem lại một phần R/L dù bài nộp không đổi (HS có thể sửa câu trả lời trên Form). */
 const RL_RECHECK_MS = 6 * 3600e3;
+/** Bài đã quá hạn hơn 7 ngày: xem lại mỗi ngày 1 lần là đủ. */
+const RL_OLD_MS = 7 * 86400e3, RL_RECHECK_OLD_MS = 24 * 3600e3;
+/** Thời gian tối đa của bước này trong 1 lượt: phần có thay đổi / phần chỉ xem lại; chừa ít nhất 90s cho việc sau. */
+const RL_STEP_NEW_MS = 150e3, RL_STEP_SAME_MS = 45e3, RL_MIN_LEFT_MS = 90e3;
 
 /** Dấu vết bài nộp của một phần R/L: đổi khi có HS nộp, chấm, gửi kết quả hoặc đổi trạng thái. */
 function rlFingerprint_(subT, cw, skill) {

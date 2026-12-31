@@ -287,6 +287,7 @@ test('blind grading hides the AI band until the teacher enters one (26/12)', asy
   const box = card.getByTestId('blind');
   await expect(box).toBeVisible();
   await expect(card.getByLabel('Nhận xét tóm tắt (gửi cho học sinh)')).toHaveCount(0);
+  await expect(box.getByRole('button', { name: 'Bỏ qua' })).toBeVisible();
   await box.getByLabel('Band của thầy').fill('6');
   await box.getByRole('button', { name: 'Lưu band & xem kết quả AI' }).click();
   await expect(page.getByText(/Đã lưu\. AI chấm/)).toBeVisible();

@@ -149,33 +149,30 @@ function downloadButtons(sub: Submission): HTMLElement {
  * để đo độ lệch thật của AI (thầy duyệt không sửa thì band thầy = band AI, số đo cũ luôn 100% khớp).
  */
 function blindBox(sub: Submission, onChange: (s: Submission) => void): HTMLElement {
-  const band = h('input', { type: 'number', name: 'blind-band', min: '0', max: '9', step: '0.5' });
+  const band = h('input', { type: 'number', name: 'blind-band', min: '1', max: '9', step: '0.5' });
   const btn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Lưu band & xem kết quả AI');
-  btn.addEventListener(
-    'click',
-    () =>
-      void busy(btn, 'Đang lưu…', async () => {
-        try {
-          const r = await classroom<{ message: string }>('blind.save', {
-            id: sub.id,
-            band: band.value,
-          });
-          toast(r.message);
-          onChange({ ...sub, blind: false });
-        } catch (err) {
-          toast(err instanceof Error ? err.message : 'Lỗi', 'error');
-        }
-      }),
-  );
+  const skip = h('button', { type: 'button', class: 'btn' }, 'Bỏ qua');
+  const send = (b: HTMLButtonElement, payload: { band?: string; skip?: boolean }) =>
+    void busy(b, 'Đang lưu…', async () => {
+      try {
+        const r = await classroom<{ message: string }>('blind.save', { id: sub.id, ...payload });
+        toast(r.message);
+        onChange({ ...sub, blind: false });
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Lỗi', 'error');
+      }
+    });
+  btn.addEventListener('click', () => send(btn, { band: band.value }));
+  skip.addEventListener('click', () => send(skip, { skip: true }));
   return h(
     'div',
     { class: 'cl-blind', 'data-testid': 'blind' },
     notice(
       'info',
-      'Bài chấm mù tuần này: thầy nghe bài, nhập band của thầy trước, rồi mới xem band và nhận xét của AI. Dùng để đo AI chấm lệch bao nhiêu.',
+      'Bài chấm mù tuần này: thầy nghe bài, nhập band của thầy trước, rồi mới xem band và nhận xét của AI. Dùng để đo AI chấm lệch bao nhiêu. Không muốn chấm thì bấm "Bỏ qua", bài đó không tính vào số đo.',
     ),
     field({ label: 'Band của thầy', control: band, hint: 'Bước 0.5' }),
-    h('div', { class: 'actions' }, btn),
+    h('div', { class: 'actions' }, btn, skip),
   );
 }
 

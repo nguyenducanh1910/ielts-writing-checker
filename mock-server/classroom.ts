@@ -740,9 +740,13 @@ export function createClassroomMock(getSvc: () => MemoryServices) {
     },
     'blind.save': (p) => {
       const s = findSub(p.id);
+      if (p.skip === true) {
+        blindDone.add(s.id);
+        return { ai: Number(s.band), band: null, message: 'Đã bỏ qua, không tính vào số đo.' };
+      }
       const band = Number(p.band);
-      if (!(band >= 0 && band <= 9) || Math.round(band * 2) !== band * 2)
-        fail('bad_request', 'Band từ 0 đến 9, bước 0.5.');
+      if (!(band >= 1 && band <= 9) || Math.round(band * 2) !== band * 2)
+        fail('bad_request', 'Band từ 1 đến 9, bước 0.5.');
       blindDone.add(s.id);
       return { ai: Number(s.band), band, message: `Đã lưu. AI chấm ${s.band}.` };
     },

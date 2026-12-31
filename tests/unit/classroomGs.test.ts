@@ -1081,6 +1081,16 @@ describe('class system code (classroom/Code.gs)', () => {
     appended[0][1] = vm.runInContext('new Date()', gs);
     const acc = gs.blindAccuracy_();
     expect(acc).toMatchObject({ n: 1, bias: 0.5, within: 100, exact: 0 });
+
+    // "Bỏ qua" opens the AI result without a record; an old 0 is not counted as a band
+    row[S['Submission ID']] = st2.ids[1];
+    expect(() => gs.portalBlindSave_({ id: st2.ids[1], band: '0' })).toThrow(/Bỏ qua/);
+    gs.portalBlindSave_({ id: st2.ids[1], skip: true });
+    expect(appended).toHaveLength(1);
+    expect(gs.blindHidden_()).toEqual({ [st2.ids[2]]: true });
+    expect(gs.blindWeek_(left).ids).toContain(st2.ids[1]); // not replaced by another one
+    appended.push([...appended[0].slice(0, 7), 0, 5]);
+    expect(gs.blindAccuracy_()).toMatchObject({ n: 1, bias: 0.5 });
   });
 
   it('lists students who left work incomplete for over 3 days in the morning report (26/12)', () => {
@@ -1383,6 +1393,68 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(looks).toBe(3);
     // The teacher's "analyse now" always runs
     gs.rlAfterDeadline_({ analyzeNow: true });
+  });
+
+  it('spreads the periodic R/L re-checks over several runs, changed work first (31/12)', () => {
+    let clock = 0;
+    const gs = load();
+    const base = Date.now();
+    vm.runInContext(
+      'Date.now = () => __clock()',
+      Object.assign(gs, { __clock: () => base + clock }),
+    );
+    const { C } = gs.__;
+    const date = (ms: number) => vm.runInContext(`new Date(${ms})`, gs);
+    const H = 3600e3;
+    const subT: any = { rows: [], sh: {} };
+    const mk = (id: string, dueAgoH: number, seenAgoH: number | null) => {
+      const cw: unknown[] = new Array(25).fill('');
+      cw[C['CourseWork ID']] = id;
+      cw[C['Kỹ năng']] = 'Listening';
+      cw[C['Chấm tự động']] = true;
+      cw[C['Hạn nộp']] = date(base - dueAgoH * H);
+      cw[C['Mã đáp án']] = 'K1';
+      const fp = gs.rlFingerprint_(subT, cw, 'Listening');
+      cw[C['Dữ liệu bài (JSON)']] = JSON.stringify({
+        info: { L: true },
+        ...(seenAgoH === null ? {} : { rlCheck: { L: { fp, at: base - seenAgoH * H } } }),
+      });
+      return cw;
+    };
+    const cwT = {
+      rows: [
+        mk('same7', 30, 7),
+        mk('same9', 30, 9),
+        mk('same8', 30, 8),
+        mk('old', 24 * 10, 9), // due over a week ago: once a day is enough
+        mk('changed', 30, null),
+      ],
+      sh: { getRange: () => ({ setValue: () => undefined }) },
+    };
+    gs.ensureConfigRows_ = () => undefined;
+    gs.getConfig_ = () => ({ autoSendRL: true, itemAnalysis: false, rlDelayH: 0, days: 45 });
+    gs.readTable_ = (name: string) => (name === gs.__.SH.CW ? cwT : subT);
+    gs.loadAnswerKeys_ = () => ({ K1: { 1: ['a'] } });
+    gs.loadBands_ = () => ({});
+    gs.loadKeyInfo_ = () => ({});
+    gs.timeUp_ = () => false;
+    gs.runLeftMs_ = () => 300000;
+    const seen: string[] = [];
+    gs.sendRLResults_ = (_t: unknown, ctx: any) => {
+      seen.push(String(ctx.cw[C['CourseWork ID']]));
+      clock += 25000; // opening a Form takes a while
+    };
+    gs.rlAfterDeadline_({});
+    expect(seen).toEqual(['changed', 'same9']); // then 45s are used up
+    gs.rlAfterDeadline_({});
+    expect(seen.slice(2)).toEqual(['same8', 'same7']);
+    gs.rlAfterDeadline_({});
+    expect(seen).toHaveLength(4);
+    // Little time left in the run: nothing new is started, and the log says so
+    cwT.rows.push(mk('late', 5, null));
+    gs.runLeftMs_ = () => 60000;
+    expect(gs.rlAfterDeadline_({})).toContain('1 phần R/L có thay đổi để lượt sau');
+    expect(seen).toHaveLength(4);
   });
 
   it('retries a Google Classroom page after a temporary error, but not a permission error', () => {
