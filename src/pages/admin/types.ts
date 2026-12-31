@@ -188,9 +188,7 @@ export interface AdminEssayResponse {
   suspicion?: {
     score: number;
     reasons: Array<{ source: string; points: number; text: string }>;
-    verdict: string;
   } | null;
-  suspicionStats?: { answered: number; right: number };
   isSample: boolean;
   emailEvents: Array<{
     id: string;

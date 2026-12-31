@@ -2686,8 +2686,6 @@ a.cl-stat:hover {
 .up-band { font-weight: 700; }
 .up-notes li { margin-bottom: 0.35rem; }
 .up-edit li { display: flex; gap: 0.5rem; align-items: baseline; margin-bottom: 0.35rem; }
-.cl-honours textarea { width: 100%; font: inherit; font-size: 0.9rem; margin: 0.4rem 0; }
-.cl-honours details { margin-bottom: 0.6rem; }
 .cl-progress-note { margin: 0.5rem 0 1rem; }
 .cl-up { color: #1a7f37; font-weight: 600; }
 .cl-down { color: #b42318; }
@@ -2699,12 +2697,7 @@ a.cl-stat:hover {
 .pr-card { margin-bottom: 1rem; }
 .pr-card textarea { width: 100%; font: inherit; margin: 0.4rem 0; }
 .pr-card audio { display: block; margin: 0.4rem 0; max-width: 100%; }
-.pr-q { font-weight: 600; white-space: pre-line; }
 .pr-expl { white-space: pre-wrap; font: inherit; font-size: 0.9rem; color: #374151; }
-.pr-rec { color: #b42318; font-weight: 600; }
-.pr-miss { color: #b42318; text-decoration: underline; }
-.pr-result { background: #f6f8f7; padding: 0.5rem 0.75rem; border-radius: 6px; margin-top: 0.4rem; }
-.pr-teacher { color: #1d4ed8; }
 .cl-pre-line { white-space: pre-line; }
 .cl-speak-prompts { margin-top: 1.5rem; }
 

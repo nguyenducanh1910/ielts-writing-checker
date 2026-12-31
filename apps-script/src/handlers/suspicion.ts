@@ -1,29 +1,13 @@
-// "Mức nghi ngờ" (copied or AI-written essays) on the teacher's scoring page, and the teacher's
-// "Đúng / Không đúng" answers that measure how well it guesses. Students never see any of it.
+// "Mức nghi ngờ" (copied or AI-written essays) on the teacher's scoring page. Students never see it.
 import { overallBand } from '../../../shared/band';
 import { CRITERIA } from '../../../shared/constants';
 import { promptKey } from '../../../shared/promptKey';
 import { averageWordLength, suspicion, type SuspicionResult } from '../../../shared/suspicion';
-import { ApiError, type Ctx, type EssayRow, num, parseJson } from '../context';
-import type { ActionDef } from '../router';
-import { SCHEMA } from '../schema';
-import { Reader } from '../validate';
+import { type Ctx, type EssayRow, num, parseJson } from '../context';
 
 const PEER_DAYS = 120;
 const MAX_PEERS = 80;
 const HISTORY = 6;
-/** From this score the meter counts as "suspicious" when measuring how often it is right. */
-export const SUSPICION_FLAG = 50;
-
-function ensureVerdicts(ctx: Ctx): void {
-  const sp = ctx.svc.spreadsheet;
-  if (sp.getSheetByName('SuspicionVerdicts')) return;
-  const sheet = sp.insertSheet('SuspicionVerdicts');
-  const cols = [...SCHEMA.SuspicionVerdicts];
-  sheet.getRange(1, 1, 1000, cols.length).setNumberFormat('@');
-  sheet.getRange(1, 1, 1, cols.length).setValues([cols]);
-  sheet.setFrozenRows(1);
-}
 
 type DraftLike = {
   scores?: Record<string, number>;
@@ -46,7 +30,7 @@ function wordCount(e: EssayRow): number {
 export function suspicionFor(
   ctx: Ctx,
   essay: EssayRow,
-): (SuspicionResult & { verdict: string }) | null {
+): SuspicionResult | null {
   if (!essay.body.trim() || essay.status === 'draft') return null;
   const users = new Map(ctx.db.all('Users').map((u) => [u.id, u.name]));
   const key = promptKey(essay.prompt);
@@ -101,7 +85,7 @@ export function suspicionFor(
     band = vals.every((v) => Number.isFinite(v)) ? overallBand(vals) : null;
   }
   if (errors === null && d && Array.isArray(d.errors)) errors = d.errors.length;
-  const result = suspicion({
+  return suspicion({
     body: essay.body,
     peers,
     history,
@@ -112,45 +96,4 @@ export function suspicionFor(
       .filter((x): x is number => typeof x === 'number')
       .slice(0, 2),
   });
-  const v = ctx.svc.spreadsheet.getSheetByName('SuspicionVerdicts')
-    ? ctx.db.findOne('SuspicionVerdicts', (x) => x.essay_id === essay.id)
-    : undefined;
-  return { ...result, verdict: v?.verdict ?? '' };
 }
-
-/** How often the meter was right, from the teacher's answers. */
-export function suspicionStats(ctx: Ctx) {
-  if (!ctx.svc.spreadsheet.getSheetByName('SuspicionVerdicts')) return { answered: 0, right: 0 };
-  const all = ctx.db.all('SuspicionVerdicts').filter((v) => v.verdict);
-  return { answered: all.length, right: all.filter((v) => v.verdict === 'right').length };
-}
-
-function setVerdict(ctx: Ctx, payload: unknown) {
-  const r = new Reader(payload);
-  const essayId = r.id('essayId');
-  const verdict = r.has('verdict') ? r.oneOf('verdict', ['right', 'wrong'] as const) : '';
-  r.done();
-  const essay = ctx.db.byId('Essays', essayId);
-  if (!essay) throw new ApiError('not_found', 'Essay not found.');
-  ensureVerdicts(ctx);
-  const score = String(suspicionFor(ctx, essay)?.score ?? '');
-  if (ctx.db.findOne('SuspicionVerdicts', (x) => x.essay_id === essayId)) {
-    ctx.db.update('SuspicionVerdicts', (x) => x.essay_id === essayId, {
-      score,
-      verdict,
-      created_at: ctx.nowIso,
-    });
-  } else {
-    ctx.db.insert('SuspicionVerdicts', {
-      essay_id: essayId,
-      score,
-      verdict,
-      created_at: ctx.nowIso,
-    });
-  }
-  return { verdict, stats: suspicionStats(ctx) };
-}
-
-export const suspicionActions: Record<string, ActionDef> = {
-  'admin.suspicion.verdict': { write: true, handler: (ctx, p) => setVerdict(ctx, p) },
-};

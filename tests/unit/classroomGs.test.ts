@@ -3313,7 +3313,7 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(res.summary).toContain('Chấm từ bản chép lời');
   });
 
-  it('counts on-time streaks, progress against the student herself, and weekly honours', () => {
+  it('counts on-time streaks and progress against the student herself', () => {
     const gs = load({ Utilities: { formatDate: () => '13/12' } });
     const S = gs.__.S;
     const now = Date.UTC(2026, 11, 13);
@@ -3358,12 +3358,6 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.progressFromRows_(rows, now)).toEqual([
       { skill: 'Reading', before: 5, now: 6, change: 1 },
     ]);
-    const honours = gs.weeklyHonours_([...rows, row({ due: 2, at: 3, email: 'b@x' })], now);
-    expect(honours).toHaveLength(1);
-    expect(honours[0].streak).toEqual([{ name: 'An', streak: 5 }]);
-    expect(honours[0].text).toContain('An: 5 bài liền');
-    expect(honours[0].text).toContain('An: Reading');
-    expect(honours[0].text).not.toMatch(/\d\.\d/); // no bands in the announcement
   });
 
   it('collects up to 10 vocabulary cards per student, wrong words first, for the Sunday email', () => {
@@ -3468,8 +3462,8 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(gs.speakingCouncil_(res, audio, [], { council: false })).toBeNull();
   });
 
-  it("builds each student's weekly practice: wrong R/L questions, forecast Speaking, dictation", () => {
-    const props = memoryProps({ 'DICT_a@x': JSON.stringify({ d1: 80 }) });
+  it("builds each student's weekly practice from wrong R/L questions", () => {
+    const props = memoryProps();
     const cache: Record<string, string> = {};
     const gs = load({
       PropertiesService: props.service,
@@ -3511,46 +3505,13 @@ describe('class system code (classroom/Code.gs)', () => {
         },
       ],
     });
-    gs.forecastQuestions_ = () => ({
-      p1: [{ topic: 'Hometown', q: 'Where is your hometown?' }],
-      p2: [{ topic: 'A trip', q: 'where / when / why' }],
-      p3: [],
-    });
-    gs.readTable_ = () => ({ rows: [] });
-    gs.teacherSpeakingFor_ = () => [];
-    gs.dictationList_ = () => [
-      { id: 'd1', topic: 'x', band: '5', words: 30 },
-      { id: 'd2', topic: 'y', band: '5', words: 25 },
-    ];
-    // 26/12: the speaking room and dictation are hidden unless the teacher turns them on.
-    gs.getConfig_ = () => ({ practiceSpeak: false, practiceDictation: false });
-    const hidden = gs.practicePlan_('a@x');
-    expect(hidden.showSpeaking).toBe(false);
-    expect(hidden.speaking).toEqual([]);
-    expect(hidden.dictation).toEqual([]);
-    expect(hidden.redo).toHaveLength(2);
-    gs.getConfig_ = () => ({ practiceSpeak: true, practiceDictation: true });
     const plan = gs.practicePlan_('a@x');
     expect(plan.weakest).toBe('Reading');
     expect(plan.redo.map((x: any) => x.q)).toEqual([5, 3]); // most frequent error first
     expect(plan.redo[0].question).toBe('Which shop?');
     expect(plan.redo[0].explanation).not.toContain('Câu hỏi');
-    expect(plan.speaking.map((x: any) => x.part)).toEqual(['Part 1', 'Part 2']);
-    expect(plan.dictation.map((x: any) => x.id)).toEqual(['d2']); // d1 already done
-    expect(plan.speakingLeft).toBe(5);
     expect(gs.isPracticeWork_({ title: 'Luyện thêm theo điểm yếu – Tuần 51' })).toBe(true);
     expect(gs.isPracticeWork_({ title: 'L29 Reading' })).toBe(false);
-  });
-
-  it('checks dictation word by word without AI', () => {
-    const gs = load();
-    const r = gs.dictationDiff_(
-      'The museum opens at nine, on Monday.',
-      'the museum open at nine on monday',
-    );
-    expect(r.total).toBe(7);
-    expect(r.right).toBe(6);
-    expect(r.words.filter((w: any) => !w.ok).map((w: any) => w.word)).toEqual(['opens']);
   });
 
   it("posts one practice assignment per class on Monday and reuses last week's topic", () => {
@@ -3590,94 +3551,6 @@ describe('class system code (classroom/Code.gs)', () => {
     expect(msg).toContain('chưa có chủ đề');
     expect(props.data.PRACTICE_CW_c2).toBe('new-c2');
     expect(gs.postWeeklyPractice_({ weeklyPractice: true, writingAppUrl: 'https://x/' })).toBe(''); // once a week
-  });
-
-  it('splits a Speaking test file into practice questions and filters teacher questions by class and dates', () => {
-    const gs = load();
-    const text = [
-      'IELTS SPEAKING – L29',
-      'Part 1',
-      'Do you work or study?',
-      '2. What do you like about your hometown?',
-      'Part 2',
-      'Describe a book you read recently.',
-      'You should say:',
-      'what it was about',
-      'and explain why you liked it.',
-      'Part 3',
-      'Why do young people read less nowadays?',
-    ].join('\n');
-    const qs = gs.speakingQuestionsFromText_(text);
-    expect(qs.map((q: any) => q.part)).toEqual(['Part 1', 'Part 1', 'Part 2', 'Part 3']);
-    expect(qs[1].question).toBe('What do you like about your hometown?');
-    expect(qs[2].question).toContain('Describe a book you read recently.\nYou should say:');
-    expect(qs[2].question).toContain('and explain why you liked it.');
-
-    const now = Date.UTC(2026, 11, 11);
-    gs.spqRows_ = () => [
-      { id: 'a', className: 'L29', part: 'Part 1', question: 'A?', from: now - 1, to: now + 1 },
-      { id: 'b', className: 'Tất cả', part: 'Part 3', question: 'B?', from: null, to: null },
-      { id: 'c', className: 'L30', part: 'Part 1', question: 'C?', from: null, to: null },
-      { id: 'd', className: 'L29', part: 'Part 1', question: 'D?', from: null, to: now - 10 },
-    ];
-    expect(gs.teacherSpeakingFor_(['L29'], now).map((q: any) => q.id)).toEqual(['a', 'b']);
-  });
-
-  it('shows every teacher question (Part order) plus the 3 weekly forecast questions', () => {
-    const gs = load({
-      PropertiesService: memoryProps({}).service,
-      CacheService: { getScriptCache: () => ({ get: () => null, put: () => undefined }) },
-      Utilities: {
-        formatDate: () => '2026-51',
-        computeDigest: (_a: unknown, str: string) => [...str].map((c) => c.charCodeAt(0)),
-        DigestAlgorithm: { MD5: 'md5' },
-      },
-    });
-    gs.studentProgress_ = () => ({
-      matched: true,
-      name: 'An',
-      errors: [],
-      bySkill: {},
-      review: [],
-    });
-    gs.readTable_ = () => ({ rows: [] });
-    gs.dictationList_ = () => [];
-    gs.forecastQuestions_ = () => ({
-      p1: [{ topic: 'Home', q: 'F1?' }],
-      p2: [{ topic: 'Trip', q: 'F2' }],
-      p3: [{ topic: 'Travel', q: 'F3?' }],
-    });
-    const mine = [
-      ...Array.from({ length: 5 }, (_, i) => ({
-        part: 'Part 1',
-        question: `P1-${i}?`,
-        source: 'Bài L29',
-      })),
-      { part: 'Part 3', question: 'P3-0?', source: 'Bài L29' },
-      { part: 'Part 2', question: 'Describe…', source: 'Bài L29' },
-      ...Array.from({ length: 3 }, (_, i) => ({
-        part: 'Part 3',
-        question: `P3-${i + 1}?`,
-        source: 'Bài L29',
-      })),
-    ];
-    gs.teacherSpeakingFor_ = () => mine;
-    gs.getConfig_ = () => ({ practiceSpeak: true, practiceDictation: true });
-    const sp = gs.practicePlan_('a@x').speaking;
-    expect(sp).toHaveLength(13);
-    expect(sp.slice(0, 10).map((x: any) => x.question)).toEqual([
-      'P1-0?',
-      'P1-1?',
-      'P1-2?',
-      'P1-3?',
-      'P1-4?',
-      'Describe…',
-      'P3-0?',
-      'P3-1?',
-      'P3-2?',
-      'P3-3?',
-    ]);
-    expect(sp.slice(10).map((x: any) => x.question)).toEqual(['F1?', 'F2', 'F3?']);
   });
 
   it('keeps "student did not write a task" out of the manual-check list and re-grades when the file changes', () => {

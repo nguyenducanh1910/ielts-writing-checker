@@ -412,7 +412,7 @@ Không gửi khi bài đã quá hạn hơn 3 ngày, hoặc khi hạn mức email
 - **Luyện thêm theo điểm yếu:** thứ Hai (lượt báo cáo 7h) mỗi lớp có 1 bài "Luyện thêm theo điểm yếu – Tuần N" trên Classroom: không hạn nộp, không chấm, không nhắc, không tính phạt, hệ thống không theo dõi nộp. Bài chỉ có link tới trang **Luyện thêm** riêng của từng em: làm lại câu Reading/Listening sai trong 3 tuần (lỗi hay gặp trước), **phòng luyện nói** 3 câu forecast (ghi âm ngay trên web, AI chấm band ước lượng + 3 góp ý + câu nói hay hơn; tối đa 5 lượt/em/ngày, 80 lượt/ngày cả lớp, tạm dừng khi Gemini quá tải để ưu tiên bài chính), và **chép chính tả** (so từng từ, không dùng AI). **Tuần đầu** thầy kéo bài vào một chủ đề "Luyện thêm (tự động)" trên Classroom; từ tuần sau hệ thống tự đặt vào chủ đề đó. Tắt ở Cấu hình: "Giao bài Luyện thêm hằng tuần".
 - **Sheet mới:** "Ngân hàng đề" (để dành cho đề tự soạn) và "Chép chính tả" (Mã, Band, Chủ đề, File audio Drive, Lời, Dùng được). Đoạn chép chính tả là audio tự tạo (AI Studio), không dùng audio sách Cambridge.
 
-## 31. Thầy tự ra đề cho phòng luyện nói (2026-12-10.4)
+## 31. Thầy tự ra đề cho phòng luyện nói (2026-12-10.4) — ĐÃ GỠ 31/12, xem mục 43
 
 - **Giao bài Speaking:** ô "Bài có Speaking: cho học sinh luyện trước…" (bật sẵn). Câu hỏi trong file đề Speaking được tách ra (câu có dấu "?", thẻ Part 2 "Describe… You should say…") và hiện trong phòng luyện nói của lớp đó tới hạn nộp. Học sinh vẫn nộp bài chính trên Classroom như cũ.
 - **Mục "Đề luyện nói"** cuối trang Giao bài: chọn lớp (hoặc tất cả), Part, khoảng ngày, gõ câu hỏi (Part 1/3: mỗi dòng 1 câu; Part 2: cả ô là 1 đề). Danh sách bên dưới có nút Xoá. Dữ liệu ở sheet "Đề luyện nói".
@@ -529,3 +529,14 @@ Trang Giao bài → chọn loại bài có Writing → khung **"Writing: luyện
   be, Trạng từ + so sánh, than + Chủ ngữ 2, Thời gian. Câu ghép/phức: Mệnh đề 1, Từ nối, Mệnh đề 2, Dấu câu, Ngữ pháp và chính tả.
   Câu trống 0 điểm. AI xét từng phần đúng/sai, hệ thống tự cộng điểm (VD "8.4/10 điểm"), không cho band.
 - File nhận xét: bảng điểm từng câu, rồi với mỗi câu có câu em viết, lỗi, câu sửa và câu mẫu. Bài vào "Chờ duyệt" như bài luyện từng phần.
+
+## 43. Gỡ các tính năng ít dùng (2026-12-31.1)
+
+Theo số liệu dùng tháng 12, thầy chọn bỏ hẳn: **phòng luyện nói**, **chép chính tả**, **đề luyện nói thầy tự ra** (cùng ô "cho học
+sinh luyện trước" khi giao bài Speaking), thẻ **Vinh danh tuần này** ở Tổng quan, và hai nút **Đúng / Không đúng** ở "Mức nghi ngờ".
+Mức nghi ngờ, chuỗi nộp đúng hạn và dòng tiến bộ của từng học sinh vẫn còn.
+
+- Trang Luyện thêm chỉ còn phần làm lại các câu Reading/Listening đã sai.
+- Sheet "Chép chính tả", "Đề luyện nói" và các dòng Cấu hình cũ ("Sheet forecast Speaking (ID)", "Luyện thêm: …") không còn tác dụng; thầy
+  xoá lúc nào cũng được.
+- **Bài nâng cấp Writing:** từ 31/12, kết quả tự gửi và Duyệt nhanh có kèm bài nâng cấp (trước đó bị bỏ sót).

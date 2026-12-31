@@ -128,6 +128,10 @@ Thiết lập chỉnh được: sheet _Cấu hình_ (Lớp học) và tab _Setti
   (Task 1), `sent_join` (Task 2), cờ `sentences`; đề đánh số, HS viết dưới từng yêu cầu (không cần dòng "TASK n – Answer"):
   `sentenceTask_` đọc yêu cầu từ `readDocx_().lines` (giữ đoạn trống + danh sách tự đánh số), lưu `writing.sentences[n]` = {items, keys};
   `sentenceAnswers_` so file HS với đề; `gradeSentences_`: AI trả 5 đúng/sai mỗi câu, mã cộng 0,2/phần, thiếu câu → `AiEmptyError`.
+- **31/12 (`2026-12-31.1`, thầy chọn "bỏ hẳn" theo số liệu dùng tháng 12):** gỡ phòng luyện nói (`me.speak`), chép chính tả (`me.dictation.*`),
+  đề luyện nói (`speakprompts.*`, `spq*`), thẻ Vinh danh (`weeklyHonours_`), nút Đúng/Không đúng ở Mức nghi ngờ (`SuspicionVerdicts`);
+  các mô tả cũ của chúng ở "Đã làm gần đây" không còn đúng. Giữ `usage.summary`, thẻ từ vựng, hội đồng Speaking, Luyện thêm (làm lại câu sai).
+  Web Writing: `sendForm` (autoSend.ts) quên truyền `upgrade` nên 169 bài tự gửi 10–31/12 không có Bài nâng cấp; đã sửa, bài cũ giữ nguyên.
 - Bài học: lỗi chết giữa chừng không để lại dòng nhật ký, nên phải có cảnh báo "lâu không chạy xong"
   (`2026-12-01.3`).
 
@@ -166,7 +170,6 @@ Script Property `SPKD_<submission>`); lúc gửi `speakingMail_` dựng phiếu 
 
 ## Việc còn mở
 
-- Ngân hàng đề R/L tự soạn (phiên R&D) để bài Luyện thêm có câu mới cùng dạng, không chỉ làm lại câu sai; nạp đoạn Chép chính tả.
-- Azure Pronunciation Assessment cho phòng luyện nói (thầy tự tạo tài khoản F0 nếu muốn).
+- Ngân hàng đề R/L tự soạn (phiên R&D) để bài Luyện thêm có câu mới cùng dạng, không chỉ làm lại câu sai.
 - Đồng hồ 60 phút chung cho bài full test (hiện mỗi task một đồng hồ).
 - Đề xuất 02/12, chờ thầy chọn: tóm tắt lỗi chung của lớp trước giờ học.

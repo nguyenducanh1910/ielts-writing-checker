@@ -107,7 +107,7 @@ const WRITING_TYPES = {
 };
 const WRITING_ENGINE_WEB = 'Web IELTS Writing Checker';
 /** Phiên bản code này. Trang web (src/versions.ts) phải ghi đúng số này; tăng cả hai khi sửa Code.gs. */
-const CLASSROOM_VERSION = '2026-12-28.4';
+const CLASSROOM_VERSION = '2026-12-31.1';
 const DEFAULT_WRITING_API = 'https://script.google.com/macros/s/AKfycbzqAmX3yzhlRbtwwAjB9C-JUCRha1ZpEiO0ACOFFVg7i4S-ZsbcWKDeDytbgpU_Evw6/exec';
 const DEFAULT_WRITING_APP = 'https://nguyenducanh1910.github.io/ielts-writing-checker/';
 
@@ -128,9 +128,6 @@ const STATUS = {
   NOT_YET: 'Chưa nộp',
   MISSING: 'Thiếu (quá hạn)',
 };
-
-/** Sheet "Đề Speaking – Forecast (luyennoi)" (cập nhật mỗi thứ Bảy): câu hỏi cho phòng luyện nói. */
-const FORECAST_SHEET_DEFAULT = '1aie6PLeT-vcLQI9eJymzp42etvNIzlHaPOg4eVGW2bk';
 
 const CONFIG_DEFAULTS = [
   ['Số ngày theo dõi bài tập', 45, 'Chỉ đồng bộ bài tập tạo/hết hạn trong N ngày gần đây'],
@@ -160,9 +157,6 @@ const CONFIG_DEFAULTS = [
   ['Báo HS ngay khi bài thiếu phần', true, 'Email cho HS (mỗi lần nộp 1 email) khi bài thiếu Task, file trống, chưa có ghi âm, bấm Nộp mà chưa làm Form, hoặc làm Form mà chưa bấm Nộp'],
   ['Gửi email ôn tập cuối tuần', true, 'Chủ nhật (cùng giờ báo cáo): gửi mỗi HS các câu R/L làm sai trong 7 ngày qua kèm giải thích, chuỗi nộp đúng hạn và tối đa 10 thẻ từ vựng'],
   ['Giao bài Luyện thêm hằng tuần', true, 'Thứ Hai: mỗi lớp 1 bài "Luyện thêm theo điểm yếu" (không hạn, không chấm, không phạt), link tới trang luyện riêng của từng em'],
-  ['Sheet forecast Speaking (ID)', FORECAST_SHEET_DEFAULT, 'Sheet "Đề Speaking – Forecast (luyennoi)": câu hỏi cho phòng luyện nói'],
-  ['Luyện thêm: phòng luyện nói', false, 'Hiện mục "Luyện nói (AI chấm ngay)" ở trang Luyện thêm của HS. Tắt từ 26/12 vì tháng 12 gần như không có HS dùng (bật lại bất cứ lúc nào)'],
-  ['Luyện thêm: chép chính tả', false, 'Hiện mục "Chép chính tả Listening" ở trang Luyện thêm của HS. Tắt từ 26/12 vì chưa có HS dùng'],
   ['Gộp tài khoản HS', '', 'HS có 2 tài khoản Classroom: ghi "email phụ = email chính", nhiều cặp cách nhau bằng dấu ;. Trang Học sinh hiện chung 1 người (sheet Nộp bài không đổi)'],
   ['Ẩn tài khoản thử', '', 'Email không hiện ở trang Học sinh (tài khoản thử của thầy), cách nhau bằng dấu ;'],
   ['Hội đồng chấm Speaking', true, 'Sau khi Gemini chấm: Groq Whisper đo độ trôi chảy + 1 AI chữ chấm FC/LR/GRA; lệch > 0,5 band thì lấy mức giữa; lệch từ 1,5 band mới đánh dấu "thầy nên xem" (cần khoá Groq)'],
@@ -1012,9 +1006,6 @@ function getConfig_() {
     weeklyPractice: bool('Giao bài Luyện thêm hằng tuần', true),
     mergeAccounts: String(m['Gộp tài khoản HS'] || ''),
     hideAccounts: String(m['Ẩn tài khoản thử'] || ''),
-    practiceSpeak: bool('Luyện thêm: phòng luyện nói', false),
-    practiceDictation: bool('Luyện thêm: chép chính tả', false),
-    forecastSheet: String(m['Sheet forecast Speaking (ID)'] || FORECAST_SHEET_DEFAULT).trim(),
     notifyIncomplete: bool('Báo HS ngay khi bài thiếu phần', true),
   };
 }
@@ -8442,11 +8433,7 @@ const PORTAL_TEACHER = {
   'assign.check': p => portalAssign_(p, true),
   'assign.create': p => portalLocked_(() => portalAssign_(p, false)),
   'assign.upload': p => portalUploadAudio_(p),
-  'speakprompts.list': () => portalSpeakPrompts_(),
-  'speakprompts.save': p => portalSpeakPromptsSave_(p),
-  'speakprompts.delete': p => portalSpeakPromptsDelete_(p),
   'usage.summary': () => usageSummary_(),
-  'usage.ping': p => { if (/^[a-zA-Z]{3,30}$/.test(String(p.key))) bumpUsage_(String(p.key)); return { ok: true }; },
   'results.items': p => portalItems_(p),
   'results.scores': p => portalScores_(p),
   'penalty.class': p => portalPenaltyClass_(p),
@@ -8462,9 +8449,6 @@ const PORTAL_STUDENT = {
   'me.classroom': (p, user) => portalStudent_(user),
   'me.progress': (p, user) => studentProgress_(user.email, true),
   'me.practice': (p, user) => { bumpUsage_('practiceViews'); return practicePlan_(user.email); },
-  'me.speak': (p, user) => { const r = speakRoomGrade_(p, user); bumpUsage_(p.teacher ? 'speakTeacherQ' : 'speakForecastQ'); return r; },
-  'me.dictation.audio': p => dictationAudio_(p),
-  'me.dictation.check': (p, user) => { bumpUsage_('dictationChecks'); return dictationCheck_(p, user); },
   'me.listen.get': (p, user) => listenGet_(p, user),
   'me.listen.chunk': (p, user) => listenChunk_(p, user),
   'me.listen.progress': (p, user) => listenProgress_(p, user),
@@ -8648,7 +8632,6 @@ function portalOverview_() {
     ai: aiStatus_(subs),
     todoItems: (function () { const tl = todoLists_(subs, cfg); return { manual: tl.manual.slice(0, 30), formPending: tl.formPending.slice(0, 30) }; })(),
     templates: courses.filter(c => c.penaltyLink).map(c => ({ id: c.id, name: c.name })),
-    honours: (function () { try { return honoursCached_(); } catch (e) { return null; } })(),
   };
 }
 
@@ -8967,16 +8950,7 @@ function portalAssign_(p, dryRun) {
   const r = sh.getRange(at, 1, 1, ASSIGN_HEADERS.length).getValues()[0];
   const status = pStr_(r[A['Trạng thái']]);
   if (/^Lỗi/.test(status)) throw new PortalError('bad_request', status);
-  // Cho luyện trước trên phòng luyện nói: câu hỏi của bài Speaking hiện cho lớp tới hạn nộp
-  let practiceNote = '';
-  if (p.speakPractice !== false && plan.skills.indexOf('S') >= 0 && plan.speakingPrompt) {
-    try {
-      const qs = speakingQuestionsFromText_(plan.speakingPrompt);
-      const n = spqAdd_(qs.map(q => ({ className, part: q.part, question: q.question, to: row[A['Hạn nộp']].getTime(), source: 'Bài ' + (row[A['Buổi']] || row[A['Loại bài']]) })));
-      if (n) { practiceNote = '\nPhòng luyện nói: ' + n + ' câu hỏi của bài này hiện cho lớp tới hạn nộp.'; bumpUsage_('assignPrompts', n); }
-    } catch (e) { practiceNote = '\nPhòng luyện nói: không tách được câu hỏi (' + e.message + ').'; }
-  }
-  return { ok: true, status, link: pStr_(r[A['Bài trên Classroom']]), summary: pStr_(r[A['Chi tiết']]) + practiceNote };
+  return { ok: true, status, link: pStr_(r[A['Bài trên Classroom']]), summary: pStr_(r[A['Chi tiết']]) };
 }
 
 /** Xem trước những gì sẽ tạo: từng câu trên Google Form + đáp án + có giải thích chưa; file đính kèm. */
@@ -9653,8 +9627,6 @@ function weeklyReviewEmail_(pr, items, cfg, extra) {
 // ---- Chuỗi nộp đúng hạn & vinh danh tiến bộ ----
 // Chỉ khen chuỗi nộp đúng hạn và tiến bộ so với CHÍNH em đó (4 tuần gần đây so với 4 tuần trước),
 // không công bố điểm. Thầy xem danh sách ở Tổng quan, tự dán lên Bảng tin Classroom (không cần quyền mới).
-const HONOUR_MIN_STREAK = 4;
-const HONOUR_MIN_GAIN = 0.5;
 const PROGRESS_WINDOW_MS = 28 * 86400e3;
 const HONOUR_SKILLS = ['Reading', 'Listening', 'Writing', 'Speaking'];
 
@@ -9691,75 +9663,22 @@ function progressFromRows_(rows, now) {
   return out;
 }
 
-/** Danh sách vinh danh theo lớp (mỗi HS tính trong từng lớp em học). */
-function weeklyHonours_(subs, now) {
-  now = now || Date.now();
-  const by = {};
-  subs.forEach(r => {
-    const e = String(r[S['Email']] || '').trim().toLowerCase();
-    if (e) (by[e + '|' + r[S['Course ID']]] = by[e + '|' + r[S['Course ID']]] || []).push(r);
-  });
-  const classes = {};
-  Object.keys(by).forEach(k => {
-    const rows = by[k];
-    const name = pStr_(rows[0][S['Học sinh']]), cls = pStr_(rows[0][S['Lớp']]);
-    const st = streakFromRows_(rows, now);
-    const gains = progressFromRows_(rows, now).filter(p => p.change >= HONOUR_MIN_GAIN);
-    if (st.current < HONOUR_MIN_STREAK && !gains.length) return;
-    const c = classes[cls] = classes[cls] || { className: cls, streak: [], progress: [] };
-    if (st.current >= HONOUR_MIN_STREAK) c.streak.push({ name, streak: st.current });
-    if (gains.length) c.progress.push({ name, skills: gains });
-  });
-  return Object.keys(classes).sort().map(k => {
-    const c = classes[k];
-    c.streak.sort((a, b) => b.streak - a.streak || a.name.localeCompare(b.name));
-    c.progress.sort((a, b) => a.name.localeCompare(b.name));
-    c.text = honourText_(c, now);
-    return c;
-  });
-}
-
-/** Thông báo để thầy dán lên Bảng tin: tên + chuỗi bài, kỹ năng tiến bộ; không có điểm. */
-function honourText_(c, now) {
-  const day = Utilities.formatDate(new Date(now || Date.now()), Session.getScriptTimeZone(), 'dd/MM');
-  const lines = ['Vinh danh tuần ' + day + ' – lớp ' + c.className];
-  if (c.streak.length) lines.push('', 'Nộp bài đúng hạn liên tục:', ...c.streak.map(x => '• ' + x.name + ': ' + x.streak + ' bài liền'));
-  if (c.progress.length) lines.push('', 'Tiến bộ rõ so với chính mình 4 tuần trước:', ...c.progress.map(x => '• ' + x.name + ': ' + x.skills.map(g => g.skill).join(', ')));
-  lines.push('', 'Cả lớp cố gắng giữ nhịp nhé!');
-  return lines.join('\n');
-}
-
-/** Vinh danh cho Tổng quan (tính lại tối đa 6 giờ một lần). */
-function honoursCached_() {
-  const cache = CacheService.getScriptCache();
-  const hit = cache.get('HONOURS_V1');
-  if (hit) { try { return JSON.parse(hit); } catch (e) { /* tính lại */ } }
-  const out = { at: new Date().toISOString(), classes: weeklyHonours_(subHistory_()) };
-  try { cache.put('HONOURS_V1', JSON.stringify(out), 6 * 3600); } catch (e) { /* quá lớn: bỏ qua cache */ }
-  return out;
-}
-
-// ---- Luyện thêm theo điểm yếu (bài cá nhân hoá hằng tuần), phòng luyện nói, chép chính tả ----
+// ---- Luyện thêm theo điểm yếu (bài cá nhân hoá hằng tuần) ----
 // Mỗi tuần mỗi lớp 1 bài trên Classroom (không hạn nộp, không chấm điểm, không tính phạt, không nhắc nộp),
 // chỉ có 1 link tới trang "Luyện thêm" trên web. Mỗi em mở link thấy bài riêng của mình:
-//  - làm lại các câu Reading/Listening em sai trong 3 tuần qua (lỗi hay gặp nhất trước);
-//  - 3 câu Speaking từ forecast (Part 1, 2, 3) ghi âm ngay trên web, AI chấm nhanh (tối đa 5 lượt/em/ngày);
-//  - chép chính tả Listening (đoạn audio tự tạo trong sheet "Chép chính tả"), chấm bằng so từng từ, không dùng AI.
+// làm lại các câu Reading/Listening em sai trong 3 tuần qua (lỗi hay gặp nhất trước).
+// (31/12: đã gỡ phòng luyện nói, chép chính tả, đề luyện nói của thầy: gần như không có HS dùng.)
 // Bài trên Classroom: tuần đầu thầy kéo bài vào chủ đề "Luyện thêm (tự động)" 1 lần; các tuần sau hệ thống tự
 // đặt vào đúng chủ đề đó (lấy chủ đề của bài tuần trước) — không cần thêm quyền Classroom.
 const PRACTICE_TITLE = 'Luyện thêm theo điểm yếu';
-const SPEAK_ROOM_PER_DAY = 5;
-const SPEAK_ROOM_TOTAL_PER_DAY = 80;
-const SPEAK_ROOM_MAX_B64 = 6 * 1024 * 1024;
-const DICT_HEADERS = ['Mã', 'Band', 'Chủ đề', 'File audio (Drive ID hoặc link)', 'Lời (transcript)', 'Dùng được', 'Ghi chú'];
 const BANK_HEADERS = ['Mã', 'Kỹ năng', 'Dạng câu', 'Band', 'Chủ đề', 'Đoạn văn / đề (link hoặc chữ)', 'Câu hỏi', 'Đáp án', 'Giải thích', 'Nguồn', 'Dùng được'];
 
 function isPracticeWork_(w) { return String((w && w.title) || '').indexOf(PRACTICE_TITLE) === 0; }
 
-/** Tạo sheet "Ngân hàng đề" và "Chép chính tả" (chỉ tiêu đề cột) nếu chưa có. */
+/** Tạo sheet "Ngân hàng đề" (chỉ tiêu đề cột) nếu chưa có. */
 function ensureBankSheets_() {
   const ss = SpreadsheetApp.getActive();
-  [['Ngân hàng đề', BANK_HEADERS], ['Chép chính tả', DICT_HEADERS]].forEach(x => {
+  [['Ngân hàng đề', BANK_HEADERS]].forEach(x => {
     if (ss.getSheetByName(x[0])) return;
     const sh = ss.insertSheet(x[0]);
     sh.getRange(1, 1, 1, x[1].length).setValues([x[1]]);
@@ -9769,37 +9688,6 @@ function ensureBankSheets_() {
 }
 
 function weekKey_(d) { return Utilities.formatDate(d || new Date(), Session.getScriptTimeZone(), 'YYYY-ww'); }
-function hashNum_(s) {
-  const b = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(s));
-  return ((b[0] & 0xff) << 16 | (b[1] & 0xff) << 8 | (b[2] & 0xff)) >>> 0;
-}
-
-/** Câu hỏi forecast Speaking đang dùng (nhớ 6 giờ). */
-function forecastQuestions_() {
-  const cache = CacheService.getScriptCache();
-  const hit = cache.get('FORECAST_V1');
-  if (hit) { try { return JSON.parse(hit); } catch (e) { /* đọc lại */ } }
-  const id = String(getConfig_().forecastSheet || FORECAST_SHEET_DEFAULT);
-  const out = { p1: [], p2: [], p3: [] };
-  try {
-    const ss = SpreadsheetApp.openById(id);
-    [['Part 1', 'p1'], ['Part 2', 'p2'], ['Part 3', 'p3']].forEach(x => {
-      const sh = ss.getSheetByName(x[0]);
-      if (!sh || sh.getLastRow() < 2) return;
-      const v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
-      const hd = v[0].map(String);
-      const col = re => hd.findIndex(h => re.test(h));
-      const ct = col(/^Chủ đề/), cq = col(/^Câu hỏi/), cl = col(/^Còn trong/);
-      v.slice(1).forEach(r => {
-        if (cl >= 0 && r[cl] === false) return;
-        const q = String(r[cq] || '').trim(), t = String(r[ct] || '').trim();
-        if (q || t) out[x[1]].push({ topic: t.slice(0, 200), q: q.slice(0, 600) });
-      });
-    });
-  } catch (e) { console.log('Không đọc được sheet forecast: ' + e.message); }
-  try { cache.put('FORECAST_V1', JSON.stringify(out), 21600); } catch (e) { /* quá lớn */ }
-  return out;
-}
 
 /** Bài luyện riêng của 1 HS cho tuần này. */
 function practicePlan_(email) {
@@ -9821,129 +9709,10 @@ function practicePlan_(email) {
   // Kỹ năng yếu nhất theo band trung bình
   const by = pr.bySkill || {};
   const weakest = Object.keys(by).filter(k => by[k] && by[k].average).sort((a, b) => by[a].average - by[b].average)[0] || '';
-  // Speaking: 1 câu mỗi Part từ forecast, chọn theo tuần + email (cố định trong tuần)
-  const fc = forecastQuestions_();
-  const pick = (list, salt) => list.length ? list[hashNum_(email + week + salt) % list.length] : null;
-  const now = Date.now();
-  const myClasses = {};
-  readTable_(SH.SUB, SUB_HEADERS).rows.forEach(r => { if (String(r[S['Email']]).trim().toLowerCase() === email) myClasses[pStr_(r[S['Lớp']])] = true; });
-  const own = teacherSpeakingFor_(Object.keys(myClasses), now).slice(-SPQ_MAX_PER_STUDENT)
-    .map((q, i) => ({ part: q.part, topic: q.source === 'Thầy tự ra đề' ? 'Đề thầy ra' : q.source, question: q.question, teacher: true, i }))
-    .sort((a, b) => a.part.localeCompare(b.part) || a.i - b.i) // Part 1 → 2 → 3, giữ thứ tự thầy ra
-    .map(q => { delete q.i; return q; });
-  const forecast = [['Part 1', fc.p1], ['Part 2', fc.p2], ['Part 3', fc.p3]]
-    .map((x, i) => { const q = pick(x[1], 'sp' + i); return q ? { part: x[0], topic: q.topic, question: q.q } : null; })
-    .filter(Boolean);
-  const speaking = own.concat(forecast); // đủ câu thầy ra (tối đa 20) + 3 câu forecast
-  // Chép chính tả: 2 đoạn chưa làm
-  const doneDict = JSON.parse(PropertiesService.getScriptProperties().getProperty('DICT_' + email) || '{}');
-  const dict = dictationList_().filter(d => !doneDict[d.id]);
-  const dictation = [pick(dict, 'd1'), pick(dict.filter(d => d !== pick(dict, 'd1')), 'd2')].filter(Boolean)
-    .map(d => ({ id: d.id, topic: d.topic, band: d.band, words: d.words }));
-  const left = SPEAK_ROOM_PER_DAY - speakRoomUsed_(email);
-  // 26/12: phòng luyện nói và chép chính tả ẩn mặc định (tháng 12: 1 lượt nói, 0 lượt chép chính tả)
-  const cfg = getConfig_();
   return {
     matched: true, email, name: pr.name, week, weakest,
     errors: (pr.errors || []).slice(0, 3), redo,
-    speaking: cfg.practiceSpeak ? speaking : [], dictation: cfg.practiceDictation ? dictation : [],
-    showSpeaking: cfg.practiceSpeak, showDictation: cfg.practiceDictation,
-    speakingLeft: Math.max(0, left), speakingPerDay: SPEAK_ROOM_PER_DAY,
   };
-}
-
-// ---- Phòng luyện nói ----
-function speakRoomKey_(email) { return 'sr_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd') + '_' + email; }
-function speakRoomUsed_(email) { return Number(CacheService.getScriptCache().get(speakRoomKey_(email)) || 0); }
-
-/** HS ghi âm 1 câu trả lời trên web → AI chấm nhanh (band ước lượng + 3 góp ý). */
-function speakRoomGrade_(p, user) {
-  const email = user.email;
-  const cache = CacheService.getScriptCache();
-  const used = speakRoomUsed_(email);
-  if (used >= SPEAK_ROOM_PER_DAY) throw new PortalError('bad_request', 'Hôm nay em đã dùng hết ' + SPEAK_ROOM_PER_DAY + ' lượt chấm. Mai em luyện tiếp nhé!');
-  const totalKey = 'sr_total_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd');
-  if (Number(cache.get(totalKey) || 0) >= SPEAK_ROOM_TOTAL_PER_DAY) throw new PortalError('bad_request', 'Hôm nay phòng luyện đã hết lượt chấm chung của cả lớp. Mai em thử lại nhé!');
-  if (PropertiesService.getScriptProperties().getProperty('AI_DOWN_SINCE')) throw new PortalError('bad_request', 'AI đang quá tải, hệ thống ưu tiên chấm bài chính. Em thử lại sau ít phút nhé.');
-  const mime = String(p.mime || '').toLowerCase().split(';')[0];
-  const data = String(p.audio || '');
-  if (!/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a|aac)$/.test(mime) || !data) throw new PortalError('bad_request', 'Không đọc được file ghi âm.');
-  if (data.length > SPEAK_ROOM_MAX_B64) throw new PortalError('bad_request', 'Bản ghi quá dài (tối đa khoảng 3 phút).');
-  const question = String(p.question || '').slice(0, 800), part = String(p.part || '').slice(0, 20);
-  const cfg = getConfig_();
-  const prompt = [
-    'You are a friendly but strict IELTS Speaking examiner. The student answered one ' + part + ' question. Listen to the recording.',
-    'Estimate the band for this single answer (0-9 in 0.5 steps) and the four criteria FC, LR, GRA, P. Do not inflate.',
-    'Give exactly 3 short, concrete tips in ' + cfg.lang + ' (quote the student\'s words), and a better version of the answer (English, about one band higher, at most 70 words, keep the student\'s ideas).',
-    'Return JSON only: {"band": 6.0, "FC": 6.0, "LR": 6.0, "GRA": 6.0, "P": 6.0, "transcript": "...", "tips": ["...", "...", "..."], "better": "..."}',
-    '--- QUESTION ---', question,
-  ].join('\n');
-  cache.put(speakRoomKey_(email), String(used + 1), 26 * 3600);
-  cache.put(totalKey, String(Number(cache.get(totalKey) || 0) + 1), 26 * 3600);
-  let res;
-  try { res = callGemini_([{ text: prompt }, { inline_data: { mime_type: mime === 'audio/x-m4a' ? 'audio/mp4' : mime, data } }], cfg); }
-  catch (e) { throw new PortalError('bad_request', 'AI chưa chấm được lúc này (' + e.message + '). Lượt này không bị trừ.'); }
-  const n = k => bandNum_(res && res[k]);
-  return {
-    band: n('band'), FC: n('FC'), LR: n('LR'), GRA: n('GRA'), P: n('P'),
-    transcript: String((res && res.transcript) || '').slice(0, 3000),
-    tips: (Array.isArray(res && res.tips) ? res.tips : []).slice(0, 3).map(t => String(t).slice(0, 400)),
-    better: String((res && res.better) || '').slice(0, 800),
-    left: Math.max(0, SPEAK_ROOM_PER_DAY - used - 1),
-  };
-}
-
-// ---- Chép chính tả ----
-function dictationList_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName('Chép chính tả');
-  if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, DICT_HEADERS.length).getValues()
-    .filter(r => r[0] && r[3] && r[4] && r[5] !== false)
-    .map(r => ({ id: String(r[0]), band: String(r[1]), topic: String(r[2]), file: String(r[3]), text: String(r[4]), words: String(r[4]).split(/\s+/).filter(Boolean).length }));
-}
-function dictationById_(id) {
-  const d = dictationList_().filter(x => x.id === String(id))[0];
-  if (!d) throw new PortalError('not_found', 'Không có đoạn chép chính tả này.');
-  return d;
-}
-function dictationAudio_(p) {
-  const d = dictationById_(p.id);
-  const fid = (d.file.match(/[-\w]{25,}/) || [])[0];
-  if (!fid) throw new PortalError('not_found', 'Đoạn này chưa có file audio.');
-  const blob = DriveApp.getFileById(fid).getBlob();
-  return { mime: blob.getContentType() || 'audio/mpeg', data: Utilities.base64Encode(blob.getBytes()) };
-}
-
-/** So từng từ (không phân biệt hoa thường, dấu câu): [{ word, ok, typed }] theo lời gốc. */
-function dictationDiff_(original, typed) {
-  const norm = w => String(w).toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9']/g, '');
-  const a = String(original).split(/\s+/).filter(Boolean), b = String(typed).split(/\s+/).filter(Boolean);
-  const A = a.map(norm), B = b.map(norm);
-  const n = A.length, m = B.length;
-  const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const out = [];
-  let i = 0, j = 0;
-  while (i < n) {
-    if (j < m && A[i] === B[j]) { out.push({ word: a[i], ok: true }); i++; j++; }
-    else if (j < m && L[i][j + 1] > L[i + 1][j]) j++;
-    else { out.push({ word: a[i], ok: false }); i++; }
-  }
-  const right = out.filter(x => x.ok).length;
-  return { words: out, right, total: n, percent: n ? Math.round(right / n * 100) : 0 };
-}
-function dictationCheck_(p, user) {
-  const d = dictationById_(p.id);
-  const res = dictationDiff_(d.text, String(p.text || '').slice(0, 5000));
-  if (res.percent >= 50) {
-    const props = PropertiesService.getScriptProperties();
-    const done = JSON.parse(props.getProperty('DICT_' + user.email) || '{}');
-    done[d.id] = res.percent;
-    const keys = Object.keys(done);
-    if (keys.length > 200) delete done[keys[0]];
-    props.setProperty('DICT_' + user.email, JSON.stringify(done));
-  }
-  return res;
 }
 
 // ---- Bài trên Classroom mỗi tuần ----
@@ -9965,7 +9734,7 @@ function postWeeklyPractice_(cfg) {
       if (prevId) { try { topicId = Classroom.Courses.CourseWork.get(c.id, prevId).topicId || ''; } catch (e) { /* bài cũ đã xoá */ } }
       const body = {
         title: PRACTICE_TITLE + ' – Tuần ' + week.slice(5),
-        description: 'Bài luyện RIÊNG cho từng em, theo các lỗi em hay gặp: làm lại câu Reading/Listening em sai, luyện nói 3 câu forecast (AI chấm ngay), chép chính tả.\n' +
+        description: 'Bài luyện RIÊNG cho từng em, theo các lỗi em hay gặp: làm lại các câu Reading/Listening em đã sai.\n' +
           'Bấm link bên dưới, đăng nhập bằng đúng tài khoản Google em dùng trên Classroom.\nKhông bắt buộc nộp, không tính điểm, không tính phạt — làm càng nhiều càng tiến bộ nhanh.',
         workType: 'ASSIGNMENT', state: 'PUBLISHED',
         materials: [{ link: { url, title: 'Luyện thêm của em' } }],
@@ -9979,106 +9748,6 @@ function postWeeklyPractice_(cfg) {
   props.setProperty('PRACTICE_WEEK', week);
   return made.length ? 'Đã giao bài Luyện thêm tuần ' + week.slice(5) + ' cho ' + made.join(', ') +
     (made.some(x => /chưa có chủ đề/.test(x)) ? '. Tuần đầu: thầy kéo bài vào chủ đề "Luyện thêm (tự động)", các tuần sau hệ thống tự đặt vào đó.' : '.') : '';
-}
-
-// ---- Đề luyện nói của thầy (10/12) ----
-// Sheet "Đề luyện nói": câu hỏi thầy ra cho phòng luyện nói, theo lớp (hoặc "Tất cả") và khoảng ngày.
-// Hai nguồn: (1) bài Speaking giao ở trang Giao bài (ô "Cho luyện trước trên web") — câu hỏi lấy từ file đề,
-// hiện tới hạn nộp; (2) thầy tự ra đề ở mục "Đề luyện nói" trang Giao bài. HS thấy câu của thầy trước forecast.
-const SPQ_SHEET = 'Đề luyện nói';
-const SPQ_HEADERS = ['Mã', 'Lớp', 'Part', 'Câu hỏi', 'Từ ngày', 'Đến ngày', 'Nguồn', 'CourseWork ID', 'Tạo lúc'];
-const SPQ_MAX_PER_STUDENT = 20;
-
-function spqSheet_() {
-  const ss = SpreadsheetApp.getActive();
-  let sh = ss.getSheetByName(SPQ_SHEET);
-  if (!sh) {
-    sh = ss.insertSheet(SPQ_SHEET);
-    sh.getRange(1, 1, 1, SPQ_HEADERS.length).setValues([SPQ_HEADERS]);
-    sh.setFrozenRows(1);
-    styleHeader_(sh, SPQ_HEADERS.length);
-  }
-  return sh;
-}
-
-function spqRows_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(SPQ_SHEET);
-  if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, SPQ_HEADERS.length).getValues()
-    .filter(r => r[0] && String(r[3]).trim())
-    .map(r => ({ id: String(r[0]), className: String(r[1]).trim(), part: String(r[2]).trim(), question: String(r[3]).trim(),
-      from: r[4] instanceof Date ? r[4].getTime() : null, to: r[5] instanceof Date ? r[5].getTime() : null,
-      source: String(r[6]), courseWorkId: String(r[7]) }));
-}
-
-/** Tách đề Speaking (đoạn văn file Word) thành từng câu: câu hỏi "?" và thẻ Part 2 "Describe… You should say…". */
-function speakingQuestionsFromText_(text) {
-  const lines = String(text || '').split('\n').map(l => l.replace(/^[\s•\-–*\d.)]+/, '').trim()).filter(Boolean);
-  const out = [];
-  let part = '', card = null;
-  const flush = () => { if (card) { out.push({ part: 'Part 2', question: card.join('\n') }); card = null; } };
-  lines.forEach(l => {
-    const m = l.match(/^part\s*([123])\b/i);
-    if (m) { flush(); part = 'Part ' + m[1]; const rest = l.replace(/^part\s*[123]\s*[:.\-–]?\s*/i, ''); if (rest.length < 60) return; l = rest; }
-    if (/^(describe|talk about|tell me about)\b/i.test(l) && (part === 'Part 2' || !part)) { flush(); card = [l]; return; }
-    if (card) {
-      if (/^(you should say|and explain|explain|say)\b/i.test(l) || card.length < 6 && !/\?$/.test(l)) { card.push(l); return; }
-      flush();
-    }
-    if (/\?$/.test(l) && l.length >= 8 && l.length <= 300) out.push({ part: part || 'Part 1', question: l });
-  });
-  flush();
-  return out.slice(0, 40);
-}
-
-function spqAdd_(items) {
-  if (!items.length) return 0;
-  const sh = spqSheet_();
-  const now = new Date();
-  const rows = items.map((x, i) => ['Q' + now.getTime().toString(36) + i, x.className, x.part, String(x.question).slice(0, 1500),
-    x.from ? new Date(x.from) : now, x.to ? new Date(x.to) : '', x.source || 'Thầy tự ra đề', x.courseWorkId || '', now]);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, SPQ_HEADERS.length).setValues(rows);
-  return rows.length;
-}
-
-/** Câu thầy ra đang hiệu lực cho các lớp của HS. */
-function teacherSpeakingFor_(classNames, now) {
-  const set = {};
-  classNames.forEach(c => { set[String(c).trim()] = true; });
-  return spqRows_().filter(q => (q.className === 'Tất cả' || set[q.className]) && (!q.from || q.from <= now) && (!q.to || now <= q.to));
-}
-
-/** Trang Giao bài: danh sách đề luyện nói còn hiệu lực hoặc mới hết hạn (30 ngày). */
-function portalSpeakPrompts_() {
-  const now = Date.now();
-  return { rows: spqRows_().filter(q => !q.to || now - q.to < 30 * 86400e3).reverse().slice(0, 200)
-    .map(q => ({ id: q.id, className: q.className, part: q.part, question: q.question, from: q.from ? new Date(q.from).toISOString() : '', to: q.to ? new Date(q.to).toISOString() : '', source: q.source, active: (!q.from || q.from <= now) && (!q.to || now <= q.to) })) };
-}
-
-function portalSpeakPromptsSave_(p) {
-  const className = String(p.className || '').trim();
-  const part = /^Part [123]$/.test(String(p.part)) ? String(p.part) : 'Part 1';
-  if (!className) throw new PortalError('bad_request', 'Chọn lớp.');
-  const text = String(p.text || '').trim();
-  if (!text) throw new PortalError('bad_request', 'Nhập ít nhất 1 câu hỏi.');
-  const from = pParseLocal_(p.from) || new Date();
-  const to = pParseLocal_(p.to) || null;
-  if (to && to < from) throw new PortalError('bad_request', 'Ngày kết thúc phải sau ngày bắt đầu.');
-  // Part 2: cả ô là 1 đề (đề + các ý gợi ý); Part 1/3: mỗi dòng 1 câu
-  const qs = part === 'Part 2' ? [text] : text.split('\n').map(l => l.trim()).filter(Boolean);
-  const n = spqAdd_(qs.slice(0, 30).map(q => ({ className, part, question: q, from: from.getTime(), to: to && to.getTime() })));
-  bumpUsage_('teacherPrompts', n);
-  return { added: n };
-}
-
-function portalSpeakPromptsDelete_(p) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(SPQ_SHEET);
-  if (!sh || sh.getLastRow() < 2) return { deleted: 0 };
-  const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
-  const i = ids.indexOf(String(p.id));
-  if (i < 0) throw new PortalError('not_found', 'Không thấy câu hỏi này.');
-  sh.deleteRow(i + 2);
-  return { deleted: 1 };
 }
 
 // ---- Theo dõi mức dùng các tính năng mới (để đề xuất bỏ tính năng ít dùng) ----

@@ -62,8 +62,7 @@ export interface Overview {
   newClasses?: NewClass[];
   /** Tracked classes with a penalty file, usable as the template for a new class. */
   templates?: Array<{ id: string; name: string }>;
-  /** Weekly honours (on-time streaks, progress against the student's own past), for the teacher to post. */
-  honours?: { at: string; classes: HonourClass[] } | null;
+
   /** Since when Gemini has been overloaded (ISO), '' when it works. */
   aiDownSince?: string;
   /** Automatic runs: last successful hourly run, and the last run stopped half-way (out of memory / time). */
@@ -376,14 +375,6 @@ export interface StudentAssignment {
   link: string;
   overdue: boolean;
   parts: StudentPart[];
-}
-
-export interface HonourClass {
-  className: string;
-  streak: Array<{ name: string; streak: number }>;
-  progress: Array<{ name: string; skills: SkillProgress[] }>;
-  /** Ready-to-post announcement (names only, no scores). */
-  text: string;
 }
 
 export interface SkillProgress {

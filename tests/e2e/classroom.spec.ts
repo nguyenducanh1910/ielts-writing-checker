@@ -262,32 +262,14 @@ test('a new Google Classroom class is set up like the others after the teacher c
   await expect(page.getByText('Không có lớp mới.')).toBeVisible();
 });
 
-test('student opens this week’s own practice: redo, speaking and dictation', async ({ page }) => {
+test('student opens this week’s own practice: redo wrong questions', async ({ page }) => {
   await page.goto(await loginLink(page, 'demo.an@example.com'));
   await page.goto('#/lop-cua-em/luyen-them');
   await expect(page.getByRole('heading', { name: 'Luyện thêm của em' })).toBeVisible();
   await expect(page.getByText('Which shop opened first?')).toBeVisible();
   await page.getByRole('button', { name: 'Xem đáp án' }).click();
   await expect(page.getByText(/đáp án A nói về năm mở rộng/)).toBeVisible();
-  await expect(page.getByText('Hôm nay em còn 5/5 lượt chấm nói.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Bắt đầu ghi âm' })).toHaveCount(2);
-  await page.getByPlaceholder('Nghe rồi gõ lại đúng từng từ…').fill('The museum open');
-  await page.getByRole('button', { name: 'Chấm', exact: true }).click();
-  await expect(page.getByText('Đúng 2/3 từ (67%)')).toBeVisible();
-});
-
-test('teacher adds own Speaking questions for the practice room', async ({ page }) => {
-  await page.goto(await loginLink(page, 'admin@example.com'));
-  await page.goto('#/lop/giao-bai');
-  const box = page.getByTestId('speak-prompts');
-  await expect(box.getByText('Chưa có câu hỏi nào')).toBeVisible();
-  await expect(page.getByText(/cho học sinh luyện trước các câu hỏi/)).toBeVisible();
-  await box.getByLabel('Câu hỏi').fill('Do you like cooking?\nWhat did you eat yesterday?');
-  await box.getByRole('button', { name: 'Thêm vào phòng luyện nói' }).click();
-  await expect(box.getByText('Đã thêm 2 câu cho tất cả các lớp.')).toBeVisible();
-  await expect(box.getByRole('cell', { name: 'Do you like cooking?' })).toBeVisible();
-  await box.getByRole('button', { name: 'Xoá' }).first().click();
-  await expect(box.getByRole('button', { name: 'Xoá' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Bắt đầu ghi âm' })).toHaveCount(0);
 });
 
 test('blind grading hides the AI band until the teacher enters one (26/12)', async ({ page }) => {
